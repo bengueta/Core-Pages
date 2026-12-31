@@ -65,21 +65,23 @@ export async function load(lang, tell) {
 
 /** what the four sets of Global Symbols call by these words */
 export async function ask(senses, off) {
-  const out = new Map(),
+  const got = [],
     lost = new Set()
-  const list = Object.entries(E.GLOBAL).flatMap(([src, set]) => (off.includes(src) ? [] : senses.filter((w) => /^[a-z -]+$/.test(w)).map((w) => [src, set, w])))
+  const list = Object.entries(E.GLOBAL).flatMap(([src, set]) => (off.includes(src) ? [] : senses.filter((w) => /^[a-z -]+$/.test(w)).map((w) => [src, set, w]))).map((x, i) => [...x, i])
   const next = async () => {
     for (let x; (x = list.shift()); ) {
-      const [src, set, w] = x
+      const [src, set, w, i] = x
       try {
         const l = await json(`https://globalsymbols.com/api/v1/labels/search?language=eng&language_iso_format=639-3&limit=100&symbolset=${set}&query=${encodeURIComponent(w)}`, `global ${set} ${w}`)
-        for (const e of E.symbols(src, l)) if (!out.has(e.url)) out.set(e.url, e)
+        got[i] = E.symbols(src, l) // (in the order they were asked, not in the order they answered)
       } catch {
         lost.add(src)
       }
     }
   }
   await Promise.all([next(), next(), next(), next()])
+  const out = new Map()
+  for (const e of got.flat()) if (e && !out.has(e.url)) out.set(e.url, e)
   return { all: [...out.values()], lost: [...lost] }
 }
 
