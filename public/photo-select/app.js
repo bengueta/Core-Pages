@@ -68,7 +68,7 @@ function known(row) {
   const l = (row.read || []).map((r) => card(row, r))
   if (row.pick) {
     const [s, id, share, how] = row.pick
-    l.push(card(row, [s, id, share, how === '=' ? (s === 'E' ? 'E' : 'D') : undefined], { like: how === '~' }))
+    l.push(card(row, [s, id, share, how === '=' ? (s === 'E' ? 'E' : 'D') : undefined], { like: how === '~', hard: !!row.hard }))
   }
   if (row.sign) l.push({ src: 'Lucide', id: row.sign, en: [row.sign.replaceAll('-', ' ')], own: [row.he[0]], sign: true, key: 'Lucide:' + row.sign, url: E.SIGNS.Lucide.replace('%s', row.sign) })
   return l
@@ -91,6 +91,7 @@ function why(c) {
   if (c.like) return `ציור דומה של אותו דבר נבדק, ו-${pct(c.share)} זיהו אותו. על הציור הזה עצמו אין מספר.`
   if (c.share !== undefined) return `הראו את הציור בלי שום מילה לידו, ל${c.study === 'H' ? '' : '-'}${WHO[c.study]}. ${pct(c.share)} כתבו לבד את המילה הזאת${c.study === 'H' ? '' : ', בשפה שלהם'}.${c.again ? ' גם מחקר שני קיבל את אותה מילה.' : ''}${c.study === 'E' ? ' הם ראו ציור דומה מאוד של אותו אמוג׳י, לא בדיוק את זה.' : ''}`
   if (c.called) return `${pct(c.called[1])} מהאנשים שראו את הציור הזה קראו לו "${c.called[0]}".`
+  if (c.hard) return 'במבחן עיוור של Claude, בלי לדעת את המילה, הציור הזה לא זוהה. זה לא מבחן על אנשים, אבל סימן שכדאי לשים מילה ליד.'
   return 'אנשי מקצוע ציירו את זה כדי שיבינו בלי מילים, אבל לא נבדק על אנשים אם זה עובד.'
 }
 
@@ -371,7 +372,7 @@ function heroView(p, c) {
       h('span', { class: 'badge ' + l }, icon(LEVEL[l].icon), LEVEL[l].name),
       c.study ? [h('b', { class: 'big-n' }, pct(c.share)), h('span', {}, `ראו בלי מילה וזיהו: ${c.own[0]}`)] : h('span', {}, l === 'habit' ? 'סימן שרגילים אליו באפליקציות' : p.row && known(p.row).some((x) => x.key === c.key) ? 'ציור מקצועי, נבחר בעין' : 'מאגר קורא לזה ככה'),
       c.study && h('span', { class: 'from' }, WHO[c.study]),
-      (l === 'low' || l === 'habit') && h('b', { class: 'tip' }, 'עדיף עם מילה ליד'),
+      (l === 'low' || l === 'habit' || c.hard) && h('b', { class: 'tip' }, c.hard ? 'קשה לזהות לבד. עדיף עם מילה ליד' : 'עדיף עם מילה ליד'),
     ),
     h('div', { class: 'two' }, go, h('button', { class: 'quiet', type: 'button', onclick: () => details(p, c) }, 'פרטים ופורמטים'), told))
 }
