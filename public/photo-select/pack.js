@@ -65,9 +65,10 @@ export async function open(blob, side) {
 // ── what is behind the picture ──
 /**
  * Clears a background of one colour, in place. around: only what is reached from the edge. all: closed places of the same colour too.
+ * step: how far from that colour is still the background; a photograph has white things on white, so it takes a small one.
  * Returns {how, colour}. how: 'was' when it was clear already, 'done', or 'none' when there is no one colour behind (a scene, a photograph).
  */
-export function clear(d, w, h, how = 'around') {
+export function clear(d, w, h, how = 'around', step = 26) {
   const n = w * h
   const edge = []
   for (let x = 0; x < w; x++) edge.push(x, n - 1 - x)
@@ -84,13 +85,13 @@ export function clear(d, w, h, how = 'around') {
   const top = [...count.values()].sort((a, b) => b[0] - a[0])[0]
   const B = [top[1] / top[0], top[2] / top[0], top[3] / top[0]]
   const far = (i) => Math.max(Math.abs(d[4 * i] - B[0]), Math.abs(d[4 * i + 1] - B[1]), Math.abs(d[4 * i + 2] - B[2]))
-  if (edge.filter((i) => far(i) < 26).length < 0.6 * edge.length) return { how: 'none' }
+  if (edge.filter((i) => far(i) < step).length < 0.6 * edge.length) return { how: 'none' }
   const back = new Uint8Array(n)
-  if (how === 'all') for (let i = 0; i < n; i++) back[i] = far(i) < 26 ? 1 : 0
+  if (how === 'all') for (let i = 0; i < n; i++) back[i] = far(i) < step ? 1 : 0
   else {
     const go = new Int32Array(n)
     let end = 0
-    const put = (i) => !back[i] && far(i) < 26 && ((back[i] = 1), (go[end++] = i))
+    const put = (i) => !back[i] && far(i) < step && ((back[i] = 1), (go[end++] = i))
     edge.forEach(put)
     for (let a = 0; a < end; a++) {
       const i = go[a],
@@ -268,7 +269,7 @@ const base64 = async (b) => {
 
 /**
  * All the files of one picture: [[name, Blob]].
- * o: {formats, sizes, behind: 'around' | 'all' | 'keep'}. Told back: {files, cleared, vector, failed}
+ * o: {formats, sizes, behind: 'around' | 'all' | 'keep', step: clear's}. Told back: {files, cleared, vector, failed}
  */
 export async function make(blob, name, o) {
   const big = Math.max(o.formats.some((f) => FORMATS[f].sized) ? Math.max(...o.sizes) : 0, o.formats.some((f) => f === 'icns' || f === 'pdf') ? 1024 : 512)
@@ -278,7 +279,7 @@ export async function make(blob, name, o) {
   if (o.behind !== 'keep') {
     const p = pen(raw),
       d = p.getImageData(0, 0, raw.width, raw.height)
-    const x = clear(d.data, raw.width, raw.height, o.behind)
+    const x = clear(d.data, raw.width, raw.height, o.behind, o.step)
     cleared = x.how
     paper = x.colour || paper
     p.putImageData(d, 0, 0)

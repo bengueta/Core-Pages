@@ -53,9 +53,9 @@ const LEVEL = {
   habit: { name: 'הרגל של מסכים', icon: 'screen' },
 }
 const level = (c) => (c.sign ? 'habit' : c.share === undefined || c.like ? 'pro' : c.share >= E.PASS ? 'high' : c.share >= 0.5 ? 'mid' : 'low')
-const WHO = { H: 'דוברי עברית', D: 'כ-60 אנשים בספרד', P: '39 אנשים בספרד', E: '25 עד 30 אנשים בארה״ב' }
-const WHERE = { H: 'בעברית', D: 'בספרד', P: 'בספרד', E: 'בארה״ב' }
-const FROM = { A: 'ARASAAC', M: 'MultiPic', E: 'Emoji', U: 'Mulberry' }
+const WHO = { H: 'דוברי עברית', D: 'כ-60 אנשים בספרד', P: '39 אנשים בספרד', E: '25 עד 30 אנשים בארה״ב', I: 'אנשים בספרד ובאיטליה' }
+const WHERE = { H: 'בעברית', D: 'בספרד', P: 'בספרד', E: 'בארה״ב', I: 'בספרד ובאיטליה' }
+const FROM = { A: 'ARASAAC', M: 'MultiPic', E: 'Emoji', U: 'Mulberry', P: 'Photo' }
 /** a picture of the table as a card */
 function card(row, [s, id, share, study, again], more = {}) {
   const src = FROM[s]
@@ -89,6 +89,7 @@ function answer(p) {
 function why(c) {
   if (c.sign) return 'ככה רגילים לצייר את זה באפליקציות. לא נבדק אם מבינים את זה בלי מילה.'
   if (c.like) return `ציור דומה של אותו דבר נבדק, ו-${pct(c.share)} זיהו אותו. על הציור הזה עצמו אין מספר.`
+  if (c.src === 'Photo') return `זה צילום: הוא מראה איך הדבר נראה, לא איך לצייר אותו. הראו אותו בלי שום מילה לידו. בספרד ${pct(c.again[0])} כתבו לבד את המילה הזאת בשפה שלהם, ובאיטליה ${pct(c.again[1])}. המספר הגדול הוא הנמוך מהשניים.`
   if (c.share !== undefined) return `הראו את הציור בלי שום מילה לידו, ל${c.study === 'H' ? '' : '-'}${WHO[c.study]}. ${pct(c.share)} כתבו לבד את המילה הזאת${c.study === 'H' ? '' : ', בשפה שלהם'}.${c.again ? ' גם מחקר שני קיבל את אותה מילה.' : ''}${c.study === 'E' ? ' הם ראו ציור דומה מאוד של אותו אמוג׳י, לא בדיוק את זה.' : ''}`
   if (c.called) return `${pct(c.called[1])} מהאנשים שראו את הציור הזה קראו לו "${c.called[0]}".`
   if (c.hard) return 'במבחן עיוור של Claude, בלי לדעת את המילה, הציור הזה לא זוהה. זה לא מבחן על אנשים, אבל סימן שכדאי לשים מילה ליד.'
@@ -371,7 +372,7 @@ function heroView(p, c) {
     h('div', { class: 'say' },
       h('span', { class: 'badge ' + l }, icon(LEVEL[l].icon), LEVEL[l].name),
       c.study ? [h('b', { class: 'big-n' }, pct(c.share)), h('span', {}, `ראו בלי מילה וזיהו: ${c.own[0]}`)] : h('span', {}, l === 'habit' ? 'סימן שרגילים אליו באפליקציות' : p.row && known(p.row).some((x) => x.key === c.key) ? 'ציור מקצועי, נבחר בעין' : 'מאגר קורא לזה ככה'),
-      c.study && h('span', { class: 'from' }, WHO[c.study]),
+      c.study && h('span', { class: 'from' }, (c.src === 'Photo' ? 'צילום. ' : '') + WHO[c.study]),
       (l === 'low' || l === 'habit' || c.hard) && h('b', { class: 'tip' }, c.hard ? 'קשה לזהות לבד. עדיף עם מילה ליד' : 'עדיף עם מילה ליד'),
     ),
     h('div', { class: 'two' }, go, h('button', { class: 'quiet', type: 'button', onclick: () => details(p, c) }, 'פרטים ופורמטים'), told))
@@ -379,7 +380,7 @@ function heroView(p, c) {
 /** a small one: a tap makes it the large one */
 function thumb(p, c, on) {
   const l = level(c)
-  const say = c.near || c.called ? (c.called ? `קראו לו ${c.called[0]}` : c.own[0] || c.en[0]) : c.study ? `${pct(c.share)} ${WHERE[c.study]}` : l === 'habit' ? 'סימן מסך' : 'לא נבדק'
+  const say = c.near || c.called ? (c.called ? `קראו לו ${c.called[0]}` : c.own[0] || c.en[0]) : c.src === 'Photo' ? `צילום, ${pct(c.share)}` : c.study ? `${pct(c.share)} ${WHERE[c.study]}` : l === 'habit' ? 'סימן מסך' : 'לא נבדק'
   return h('button', { class: 'pic ' + l, type: 'button', 'aria-pressed': String(on), 'aria-label': `${c.own[0] || c.en[0]}, ${c.src}. ${LEVEL[l].name}. ${say}`, onclick: () => ((p.take = c.key), save(), draw()) }, h('span', { class: 'face' }, image(c)), h('span', { class: 'worth' }, say))
 }
 
@@ -411,10 +412,13 @@ const STUDY = {
   H: ['Duñabeitia ועמיתים, 2022', 'https://doi.org/10.6084/m9.figshare.19328939.v9'],
   D: ['Díez ועמיתים, 2024', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11533329/'],
   P: ['Paolieri ו-Marful, 2018', 'https://doi.org/10.3389/fpsyg.2018.02538'],
+  I: ['Moreno-Martínez ו-Montoro, 2012, ובאיטליה Navarrete ועמיתים, 2019', 'https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6386297/'],
   E: ['Częstochowska ועמיתים, 2022', 'https://github.com/epfl-dlab/emoji-ambiguity'],
 }
 
 // ── downloads ──
+/** a photograph has white petals on white paper: its background is cleared more gently */
+const step = (c) => (c.src === 'Photo' ? 13 : undefined)
 const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'picture'
 function download(l) {
   sheet($('card'), `הורדת ${l.length} תמונות`, exporter(l))
@@ -466,7 +470,7 @@ async function preview(c, behind) {
   if (behind !== 'keep') {
     const x = canvas.getContext('2d', { willReadFrequently: true }),
       d = x.getImageData(0, 0, canvas.width, canvas.height)
-    told = { none: 'יש כאן סצנה ולא רקע אחיד, אז הוא נשאר', was: 'כבר בלי רקע במקור', done: 'בלי רקע' }[K.clear(d.data, canvas.width, canvas.height, behind).how]
+    told = { none: 'יש כאן סצנה ולא רקע אחיד, אז הוא נשאר', was: 'כבר בלי רקע במקור', done: 'בלי רקע' }[K.clear(d.data, canvas.width, canvas.height, behind, step(c)).how]
     x.putImageData(d, 0, 0)
   }
   return [K.square(canvas), told]
@@ -498,7 +502,7 @@ async function pull(l, button, told) {
     const folder = `${String(parts.indexOf(p) + 1).padStart(2, '0')}-${slug(p.row?.en[0] || c.en[0])}`
     const name = `${slug(c.en[0])}-${slug(c.src)}-${slug(c.src === 'Emoji' ? E.code(c.id) : c.id.replace(/^PICTURE_/, ''))}`
     try {
-      const x = await K.make(await S.original(c, Math.max(...o.sizes, o.formats.some((f) => f === 'icns' || f === 'pdf') ? 1024 : 0)), name, o)
+      const x = await K.make(await S.original(c, Math.max(...o.sizes, o.formats.some((f) => f === 'icns' || f === 'pdf') ? 1024 : 0)), name, { ...o, step: step(c) })
       if (x.cleared === 'none') kept.push(c)
       x.failed.forEach((f) => odd.add(f))
       files.push(...x.files.map(([f, b]) => [(l.length > 1 ? folder + '/' : '') + f, b]))

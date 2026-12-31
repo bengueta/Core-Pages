@@ -69,6 +69,7 @@ export function table(raw, by) {
 export const SOURCES = {
   MultiPic: { kind: 'research', name: 'MultiPic', by: 'BCBL, ספרד. ציורים שדוברי עברית נתנו להם שם', link: 'https://www.bcbl.eu/databases/multipic/', most: 2, free: ['לא צוין רישיון', '', null] },
   ARASAAC: { kind: 'research', name: 'ARASAAC', by: 'ממשלת אראגון. חלק מהציורים נבדקו על אנשים', link: 'https://arasaac.org', most: 3, free: ['CC BY-NC-SA 4.0', 'https://creativecommons.org/licenses/by-nc-sa/4.0/', false] },
+  Photo: { kind: 'research', name: 'צילומים', by: 'Moreno-Martínez ו-Montoro. אנשים בספרד ובאיטליה נתנו להם שם', link: 'https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3360784/', most: 0, free: ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/', true] },
   Emoji: { kind: 'research', name: 'אמוג׳י (Twemoji)', by: 'נבדקו על אנשים בציור דומה', link: 'https://github.com/twitter/twemoji', most: 0, free: ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/', true] },
   Mulberry: { kind: 'pro', name: 'Mulberry', by: 'Steve Lee', link: 'https://mulberrysymbols.org', most: 2, free: ['CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0/', true] },
   Sclera: { kind: 'pro', name: 'Sclera', by: 'Sclera NPO, בלגיה', link: 'https://www.sclera.be', most: 2, free: ['CC BY-NC 4.0', 'https://creativecommons.org/licenses/by-nc/4.0/', false] },

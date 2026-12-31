@@ -163,5 +163,6 @@ export function picture(c) {
   if (c.src === 'ARASAAC') return `https://static.arasaac.org/pictograms/${c.id}/${c.id}_300.png`
   if (c.src === 'Mulberry') return `${RAW}EN/${encodeURIComponent(c.id)}.svg`
   if (c.src === 'Emoji') return `https://raw.githubusercontent.com/twitter/twemoji/master/assets/svg/${E.code(c.id)}.svg`
+  if (c.src === 'Photo') return `photos/${c.id}.webp`
   return c.url
 }
