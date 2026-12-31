@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://api.arasaac.org https://ndownloader.figshare.com https://*.r2.cloudflarestorage.com https://*.amazonaws.com https://raw.githubusercontent.com https://globalsymbols.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://api.arasaac.org https://static.arasaac.org https://ndownloader.figshare.com https://*.r2.cloudflarestorage.com https://*.amazonaws.com https://raw.githubusercontent.com https://globalsymbols.com; base-uri 'none'; form-action 'none'">
 <title>BG-photo-select · מילה לתמונה</title>
 <meta name="description" content="איזו תמונה המוח קורא לבד כמילה, לפי מחקרים ומאגרי תמונות.">
 <meta name="theme-color" content="#0e0e11">
@@ -29,6 +29,8 @@
     <button role="tab" id="tab-sum" aria-controls="sum" aria-selected="false">סיכום</button>
   </nav>
   <p id="state" role="status" hidden></p>
+  <div id="show" class="chips" hidden></div>
+  <div id="key" hidden></div>
   <section id="look" role="tabpanel" aria-labelledby="tab-look"></section>
   <section id="sum" role="tabpanel" aria-labelledby="tab-sum" hidden></section>
 </main>

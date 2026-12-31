@@ -104,7 +104,21 @@ async function drawings() {
   }
   return out
 }
-const pictures = new Map()
+/** the picture itself, to make files of: the largest its source has. Iconary's site lets nobody but itself read its pictures. */
+export async function original(c, side = 1024) {
+  if (c.src === 'Iconary') throw new Error('closed')
+  if (c.src === 'MultiPic') {
+    await multipicPicture(c.id)
+    return blobs.get(c.id)
+  }
+  const url = c.src === 'ARASAAC' ? `https://static.arasaac.org/pictograms/${c.id}/${c.id}_${side > 500 ? 2500 : 500}.png` : picture(c)
+  const r = await fetch(url, { referrerPolicy: 'no-referrer', credentials: 'omit' })
+  if (!r.ok) throw new Error(String(r.status))
+  return r.blob()
+}
+
+const pictures = new Map(),
+  blobs = new Map()
 export function multipicPicture(id) {
   if (!pictures.has(id))
     pictures.set(
@@ -117,7 +131,9 @@ export function multipicPicture(id) {
         const from = 30 + v.getUint16(26, true) + v.getUint16(28, true)
         let blob = new Blob([new Uint8Array(b, from, e.size)])
         if (e.way === 8) blob = await new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob()
-        return URL.createObjectURL(new Blob([blob], { type: 'image/png' }))
+        blob = new Blob([blob], { type: 'image/png' })
+        blobs.set(id, blob)
+        return URL.createObjectURL(blob)
       })().catch((e) => {
         list = null
         pictures.delete(id)
