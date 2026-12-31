@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import { Calculator, Palette, FileText, Library } from "lucide-react";
+import { Calculator, Palette, FileText, Library, Images } from "lucide-react";
 import { useTheme } from "next-themes";
 import Link from "next/link";
 import { TOOL_ROUTES } from "@/lib/routes/tools";
@@ -72,6 +72,12 @@ const CARDS = [
     title: "THE VAULT",
     description: "מערכת תוכן וקהילה: בונים עמודים מעוצבים עם בלוקים, מפרסמים דרך GitHub, ומשתתפים בפורום.",
     icon: Library,
+  },
+  {
+    id: "photo-select",
+    title: "מילה לתמונה",
+    description: "איזו תמונה מובנת לבד בתור מילה: משווה מאגרי מחקר ומאגרים מקצועיים, סופר קולות ומראה על מה הבחירה נשענת.",
+    icon: Images,
   },
 ] as const;
 
@@ -222,6 +228,14 @@ export default function ToolsPageContent() {
                   className="absolute inset-0 z-20"
                 >
                   <span className="sr-only">פתח את THE VAULT</span>
+                </a>
+              ) : card.id === "photo-select" ? (
+                <a
+                  href="/Core-Pages/photo-select/"
+                  aria-label="פתח את מילה לתמונה"
+                  className="absolute inset-0 z-20"
+                >
+                  <span className="sr-only">פתח את מילה לתמונה</span>
                 </a>
               ) : null}
               {/* Glass overlay – inner highlight */}

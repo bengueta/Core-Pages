@@ -14,6 +14,7 @@
 | צבעים וטוקנים | https://bengueta.github.io/Core-Pages/brand-colors/ |
 | הצעת מחיר / חשבונית | https://bengueta.github.io/Core-Pages/quote/ |
 | תקציב שבועי (נשמר על המכשיר, עובד בלי אינטרנט) | https://bengueta.github.io/Core-Pages/budget/ |
+| מילה לתמונה (BG-photo-select) | https://bengueta.github.io/Core-Pages/photo-select/ |
 | **THE VAULT** | https://bengueta.github.io/Core-Pages/vault/ |
 | · פורום | https://bengueta.github.io/Core-Pages/vault/forum/ |
 | · בונה עמודים (סטודיו) | https://bengueta.github.io/Core-Pages/vault/build/ |
@@ -58,6 +59,18 @@
 - **נתונים:** נשמרים רק בדפדפן של המשתמש (`localStorage`, מפתחות שמתחילים ב-`budget:`). שום דבר לא נשלח לשרת.
 - **בלי אינטרנט:** `sw.js` שומר את הדף על המכשיר אחרי הפתיחה הראשונה. אפשר להוסיף למסך הבית (`manifest.webmanifest`).
 - **עדכון גרסה:** מחליפים את הקבצים בתיקייה ומשנים את שם ה-`CACHE` בראש `sw.js`, כדי שמכשירים שכבר התקינו יקבלו את הגרסה החדשה.
+
+---
+
+## מילה לתמונה (`public/photo-select/`)
+
+כלי עצמאי: קבצים סטטיים בלי חבילות ובלי build. כותבים מילה ורואים איך מאגרי מחקר ומאגרים מקצועיים מציירים אותה, מסמנים תמונות של אותו רעיון, והכלי סופר קולות.
+
+- `engine.js` — הכללים: מה נחשב התאמה, המשקלים וההצבעה (אותם כללים של הסקיל `bg-photo-select`).
+- `sources.js` — מאיפה קוראים. התמונות נקראות בזמן אמת מהאתרים של המקורות ואינן שמורות ב-repo; מה שירד נשמר בדפדפן.
+- `app.js`, `style.css`, `index.html` — הדף. ההגדרות והמילים נשמרות ב-`localStorage` (מפתחות שמתחילים ב-`photo-select:`).
+- `data/` — `tested.json` מהמחקר של [Díez ועמיתים](https://pmc.ncbi.nlm.nih.gov/articles/PMC11533329/) (CC BY), `drawn.json` ספירות מ-[Iconary](https://github.com/allenai/iconary) (Apache 2.0), `signs.json` שמות ותגיות של Lucide (ISC), Phosphor (MIT), Tabler (MIT) ו-Material Design Icons (Apache 2.0), `words-he.json` מילון קטן של מילות ממשק.
+- הציורים של ARASAAC הם CC BY-NC-SA (© ממשלת אראגון, צייר: Sergio Palao), ולכן הכלי מראה אותם ללימוד ולא למכירה.
 
 ---
 
