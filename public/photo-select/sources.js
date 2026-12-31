@@ -9,21 +9,28 @@ const FIG = 'https://ndownloader.figshare.com/files/'
 const box = () => (globalThis.caches ? caches.open(KEEP).catch(() => null) : null)
 export const forget = async () => globalThis.caches && caches.delete(KEEP)
 
-/** fetched once; a place that is busy is asked again twice, a little later */
+const silent = new Map() // the places that did not answer, and when
+/** fetched once; a place that is busy is asked again twice, a little later; one that was silent in the last half minute, only once */
 async function get(url, name = url, options) {
   const c = await box()
   const at = 'https://keep.invalid/' + encodeURIComponent(name)
   const old = await c?.match(at)
   if (old) return old
-  for (let turn = 0; ; turn++) {
+  const host = new URL(url, location.href).host
+  for (let turn = Date.now() - silent.get(host) < 30000 ? 2 : 0; ; turn++) {
     try {
       const r = await fetch(url, { referrerPolicy: 'no-referrer', credentials: 'omit', ...options })
       if (!r.ok) throw new Error(String(r.status))
       const body = await r.blob()
+      silent.delete(host)
       await c?.put(at, new Response(body)).catch(() => {}) // (no room on the device: it is only fetched again)
       return new Response(body)
     } catch (e) {
-      if (turn === 2 || /^4(?!29)/.test(e.message)) throw e
+      if (/^4(?!29)/.test(e.message)) throw e
+      if (turn === 2) {
+        silent.set(host, Date.now())
+        throw e
+      }
       await new Promise((done) => setTimeout(done, 700 * (turn + 1)))
     }
   }
