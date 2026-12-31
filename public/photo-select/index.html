@@ -14,28 +14,28 @@
 <header class="top">
   <div>
     <h1>מילה לתמונה</h1>
-    <p>איזו תמונה מובנת לבד, לפי מחקר</p>
+    <p>התמונה שאנשים מבינים לבד, לפי מחקר</p>
   </div>
-  <button id="gear" class="round" aria-label="הגדרות סריקה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+  <button id="gear" class="round" aria-label="הגדרות"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
 </header>
 <main>
   <form id="ask" autocomplete="off">
     <input id="words" type="search" enterkeyhint="search" aria-label="מילים לחיפוש" placeholder="מילה, או כמה עם פסיקים">
     <button class="main" type="submit">חיפוש</button>
   </form>
-  <div id="examples" class="chips"></div>
-  <nav class="tabs" role="tablist">
-    <button role="tab" id="tab-look" aria-controls="look" aria-selected="true">תמונות</button>
-    <button role="tab" id="tab-sum" aria-controls="sum" aria-selected="false">סיכום</button>
-  </nav>
+  <div id="near" class="chips"></div>
+  <div class="row">
+    <button id="only" class="chip" type="button" aria-pressed="false">רק מה שמותר במוצר שנמכר</button>
+  </div>
+  <div id="hello">
+    <p>כותבים מילה ומקבלים את התמונה שהכי הרבה אנשים זיהו לבד, בלי שום מילה לידה.</p>
+    <div id="examples" class="chips"></div>
+  </div>
   <p id="state" role="status" hidden></p>
-  <div id="show" class="chips" hidden></div>
-  <div id="key" hidden></div>
-  <section id="look" role="tabpanel" aria-labelledby="tab-look"></section>
-  <section id="sum" role="tabpanel" aria-labelledby="tab-sum" hidden></section>
+  <section id="look" aria-label="תשובות"></section>
+  <div id="all" class="acts" hidden></div>
 </main>
-<div id="bar" hidden></div>
-<dialog id="settings" aria-label="הגדרות סריקה"></dialog>
+<dialog id="settings" aria-label="הגדרות"></dialog>
 <dialog id="card" aria-label="פרטי התמונה"></dialog>
 <noscript>הכלי צריך JavaScript.</noscript>
 <script type="module" src="app.js"></script>

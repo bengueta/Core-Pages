@@ -1,13 +1,14 @@
 // Where the pictures and the numbers are read from: each source's own official place, once, and then kept on this device.
 import * as E from './engine.js'
 
-const KEEP = 'photo-select-1'
+const KEEP = 'photo-select-2'
 const API = 'https://api.arasaac.org/v1/pictograms/all/'
 const RAW = 'https://raw.githubusercontent.com/mulberrysymbols/mulberry-symbols/master/'
 const FIG = 'https://ndownloader.figshare.com/files/'
 
 const box = () => (globalThis.caches ? caches.open(KEEP).catch(() => null) : null)
 export const forget = async () => globalThis.caches && caches.delete(KEEP)
+globalThis.caches?.delete('photo-select-1').catch(() => {}) // (what an earlier version of the page kept)
 
 const silent = new Map() // the places that did not answer, and when
 /** fetched once; a place that is busy is asked again twice, a little later; one that was silent in the last half minute, only once */
@@ -38,7 +39,17 @@ async function get(url, name = url, options) {
 const json = async (...a) => (await get(...a)).json()
 const text = async (...a) => (await get(...a)).text()
 
-/** everything that is searched without asking a server again. tell(name, 'on' | 'done' | 'lost') */
+/** the table of what people read, small and always first */
+export const table = async () => {
+  const r = await fetch('data/read.json')
+  if (!r.ok) throw new Error(String(r.status))
+  return r.json()
+}
+
+/** a few interface words in English, for the free search */
+export const dictionary = async () => (await fetch('data/words-he.json')).json()
+
+/** the lists of the collections, for the free search. tell(name, 'on' | 'done' | 'lost') */
 export async function load(lang, tell) {
   const lost = []
   const part = async (name, f) => {
@@ -53,21 +64,16 @@ export async function load(lang, tell) {
       return null
     }
   }
-  const [tested, drawn, signs, words] = await Promise.all([
-    part('נתוני המחקר', async () => (await fetch('data/tested.json')).json()),
-    part('Iconary', async () => (await fetch('data/drawn.json')).json()),
+  const [signs, a, m, s] = await Promise.all([
     part('אייקונים', async () => (await fetch('data/signs.json')).json()),
-    lang === 'he' ? part('מילון', async () => (await fetch('data/words-he.json')).json()) : {},
-  ])
-  const [a, m, s] = await Promise.all([
     part('ARASAAC', async () => {
       const [en, own] = await Promise.all([json(API + 'en'), lang === 'en' ? [] : json(API + lang)])
-      return E.arasaac(en, lang === 'en' ? en : own, tested || { one: {}, some: {} })
+      return E.arasaac(en, lang === 'en' ? en : own)
     }),
     part('MultiPic', async () => E.multipic(await text(FIG + '61770304'), lang)),
     part('Mulberry', async () => E.mulberry(await text(RAW + 'scripts/data/symbol-info.csv'))),
   ])
-  return { all: [...(m || []), ...(a || []), ...(s || [])], drawn: drawn || { words: {}, icons: {} }, signs, words: words || {}, lost }
+  return { all: [...(m || []), ...(a || []), ...(s || [])], signs, lost }
 }
 
 /** what the four sets of Global Symbols call by these words */
@@ -113,9 +119,8 @@ async function drawings() {
   }
   return out
 }
-/** the picture itself, to make files of: the largest its source has. Iconary's site lets nobody but itself read its pictures. */
+/** the picture itself, to make files of: the largest its source has */
 export async function original(c, side = 1024) {
-  if (c.src === 'Iconary') throw new Error('closed')
   if (c.src === 'MultiPic') {
     await multipicPicture(c.id)
     return blobs.get(c.id)
@@ -157,5 +162,6 @@ export function picture(c) {
   if (c.src === 'MultiPic') return multipicPicture(c.id)
   if (c.src === 'ARASAAC') return `https://static.arasaac.org/pictograms/${c.id}/${c.id}_300.png`
   if (c.src === 'Mulberry') return `${RAW}EN/${encodeURIComponent(c.id)}.svg`
+  if (c.src === 'Emoji') return `https://raw.githubusercontent.com/twitter/twemoji/master/assets/svg/${E.code(c.id)}.svg`
   return c.url
 }

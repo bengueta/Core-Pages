@@ -1,6 +1,7 @@
 import * as E from './engine.js'
 import * as S from './sources.js'
 import * as K from './pack.js'
+import * as R from './read.js'
 
 // ── small things ──
 const $ = (id) => document.getElementById(id)
@@ -16,13 +17,6 @@ function h(tag, props = {}, ...kids) {
   return e
 }
 const pct = (x) => Math.round(100 * x) + '%'
-const num = (x) => String(+x.toFixed(2))
-/** ×3, kept in this order inside Hebrew */
-const times = (x) => `\u2066×${num(x)}\u2069`
-const HUES = ['#2f7fe0', '#c2417c', '#1d8f6a', '#b0641a', '#7a55d1', '#a08a12', '#c0392b', '#3a8aa0']
-const LETTERS = 'אבגדהוזחטיכלמנסעפצקרשת'
-const hue = (i) => HUES[i % HUES.length]
-
 const read = (k, d) => {
   try {
     return { ...d, ...JSON.parse(localStorage.getItem('photo-select:' + k) || '{}') }
@@ -36,48 +30,74 @@ const write = (k, v) => {
   } catch {}
 }
 
-const PACK = { formats: ['png', 'svg', 'ico'], sizes: [512], behind: 'around', which: 'best' }
-const VIEW = { lang: 'he', size: 96, sort: 'weight', show: 'all', theme: 'dark', tile: '#ffffff' }
-let rules = read('rules', E.RULES)
-let view = read('view', VIEW)
-let pack = read('pack', PACK)
-let words = read('words', { list: [] }).list
-let data = null
-let picked = new Map() // the chosen pictures: 'part number/key' → [part, card]
+const PACK = { formats: ['png'], sizes: [512], behind: 'around' }
+const VIEW = { lang: 'he', theme: 'dark', tile: '#ffffff' }
+let rules = read('rules-2', E.RULES)
+let view = read('view-2', VIEW)
+let pack = read('pack-2', PACK)
+let words = []
+let table = null // what people read (data/read.json)
+let filed = new Map() // a picture → what people called it
+let rest = null // the lists of the collections, only when they are asked for
 let run = 0
 
-const save = () => write('words', { list: words.map((w) => ({ label: w.label, parts: w.parts.map(({ label, senses, groups, left, take }) => ({ label, senses, groups, left, take })) })) })
+const nameOf = (row) => row.he[0] + '|' + row.en[0]
+const save = () => write('words-2', { list: words.map((w) => ({ label: w.label, at: w.at, parts: w.parts.map((p) => ({ label: p.label, row: p.row && nameOf(p.row), take: p.take, senses: p.typed })) })) })
 
-// ── what a choice stands on ──
-const GROUND = {
-  tested: (v) => `נבדק על אנשים: ${pct(v.won.named)} הבינו`,
-  guessed: (v) => `במשחק ניחושים ${pct(v.won.guessed)} ניחשו כשזה היה בציור`,
-  agreed: (v) => `${v.won.hands} מקורות מקצועיים מסכימים, לא נבדק על אנשים`,
-  habit: () => 'הרגל של מסכים, לא מחקר',
-  weak: () => 'חלש: להשאיר את המילה ליד התמונה',
-  none: () => 'עוד לא נבחרה תמונה',
-}
-/** what a picture is worth for the word, by what stands behind it */
+// ── what a picture is worth ──
 const LEVEL = {
-  high: { name: 'מחקר: רוב האנשים הבינו', short: 'ערך גבוה', icon: 'people', bars: 3 },
-  mid: { name: 'מחקר: רק חלק הבינו', short: 'ערך בינוני', icon: 'people', bars: 2 },
-  low: { name: 'מחקר: רוב האנשים לא הבינו', short: 'נכשל במבחן', icon: 'people', bars: 0 },
-  pro: { name: 'ציור מקצועי, לא נבדק', short: 'לא נבדק', icon: 'pen', bars: 1 },
-  habit: { name: 'הרגל של מסכים, לא מחקר', short: 'הרגל', icon: 'screen', bars: 1 },
-  aside: { name: 'הושם בצד', short: 'בצד', icon: 'aside', bars: 0 },
+  high: { name: 'עבר מחקר', icon: 'people' },
+  mid: { name: 'רוב האנשים הבינו', icon: 'people' },
+  low: { name: 'רק חלק הבינו', icon: 'people' },
+  pro: { name: 'לא נבדק', icon: 'pen' },
+  habit: { name: 'הרגל של מסכים', icon: 'screen' },
 }
-function level(c) {
-  if (c.near) return 'aside'
-  if (c.sign) return 'habit'
-  if (c.sure === undefined) return 'pro'
-  if (c.strong) return 'high'
-  return c.sure < rules.fail ? 'low' : 'mid'
+const level = (c) => (c.sign ? 'habit' : c.share === undefined || c.like ? 'pro' : c.share >= E.PASS ? 'high' : c.share >= 0.5 ? 'mid' : 'low')
+const WHO = { H: 'דוברי עברית', D: 'כ-60 אנשים בספרד', P: '39 אנשים בספרד', E: '25 עד 30 אנשים בארה״ב' }
+const WHERE = { H: 'בעברית', D: 'בספרד', P: 'בספרד', E: 'בארה״ב' }
+const FROM = { A: 'ARASAAC', M: 'MultiPic', E: 'Emoji', U: 'Mulberry' }
+/** a picture of the table as a card */
+function card(row, [s, id, share, study, again], more = {}) {
+  const src = FROM[s]
+  const c = { src, id: s === 'M' ? 'PICTURE_' + id : id, en: row.en, own: [row.he[0]], share, study, again, ...more }
+  c.key = c.src + ':' + c.id
+  return c
 }
+/** what the table has for a meaning, the best first */
+function known(row) {
+  const l = (row.read || []).map((r) => card(row, r))
+  if (row.pick) {
+    const [s, id, share, how] = row.pick
+    l.push(card(row, [s, id, share, how === '=' ? (s === 'E' ? 'E' : 'D') : undefined], { like: how === '~' }))
+  }
+  if (row.sign) l.push({ src: 'Lucide', id: row.sign, en: [row.sign.replaceAll('-', ' ')], own: [row.he[0]], sign: true, key: 'Lucide:' + row.sign, url: E.SIGNS.Lucide.replace('%s', row.sign) })
+  return l
+}
+const fits = (c) => !rules.off.includes(c.src) && (!rules.product || E.SOURCES[c.src].free[2] === true) && !(c.study && c.share < rules.least && c.share >= 0.5)
+/** the pictures offered for a part of the words, the best first */
+function offered(p) {
+  const good = (l) => l.filter((c) => fits(c) && !p.bad.has(c.key))
+  const mine = p.row ? good(known(p.row)) : []
+  // (nothing in the table that may be shown: what the collections call by the word)
+  return mine.length ? mine : good((p.cards || []).filter((c) => !c.near))
+}
+/** the one that is shown large: the person's choice, or else the best */
+function answer(p) {
+  const l = offered(p)
+  return (p.take && [...l, ...(p.cards || []).filter(fits)].find((c) => c.key === p.take)) || l[0] || null
+}
+function why(c) {
+  if (c.sign) return 'ככה רגילים לצייר את זה באפליקציות. לא נבדק אם מבינים את זה בלי מילה.'
+  if (c.like) return `ציור דומה של אותו דבר נבדק, ו-${pct(c.share)} זיהו אותו. על הציור הזה עצמו אין מספר.`
+  if (c.share !== undefined) return `הראו את הציור בלי שום מילה לידו, ל${c.study === 'H' ? '' : '-'}${WHO[c.study]}. ${pct(c.share)} כתבו לבד את המילה הזאת${c.study === 'H' ? '' : ', בשפה שלהם'}.${c.again ? ' גם מחקר שני קיבל את אותה מילה.' : ''}${c.study === 'E' ? ' הם ראו ציור דומה מאוד של אותו אמוג׳י, לא בדיוק את זה.' : ''}`
+  if (c.called) return `${pct(c.called[1])} מהאנשים שראו את הציור הזה קראו לו "${c.called[0]}".`
+  return 'אנשי מקצוע ציירו את זה כדי שיבינו בלי מילים, אבל לא נבדק על אנשים אם זה עובד.'
+}
+
 const ICONS = {
-  people: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2.5 19c0-3.3 2.4-5.5 5.5-5.5s5.5 2.2 5.5 5.5zM16 11.5a2.5 2.5 0 1 0 0-5M16 14c3 0 5.3 1.700 5.500 5h-4',
+  people: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2.500 19c0-3.300 2.400-5.500 5.500-5.500s5.500 2.200 5.500 5.500zM16 11.500a2.500 2.500 0 1 0 0-5M16 14c3 0 5.300 1.700 5.500 5h-4',
   pen: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',
   screen: 'M4 5h16v11H4zM9 20h6M12 16v4',
-  aside: 'M12 7v6M12 16.500v.5M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
   down: 'M12 4v11M7 11l5 5 5-5M5 20h14',
 }
 function icon(name) {
@@ -90,80 +110,45 @@ function icon(name) {
   s.append(p)
   return s
 }
-const ASIDE = { other: 'משמעות אחרת', kind: 'סוג מילה אחר', question: 'שאלה, לא המילה', around: 'רק קרוב למילה' }
-/** in a word or two, on the picture itself */
-function short(c) {
-  if (c.near) return c.why === 'other' && c.own[0] ? `בעברית: ${c.own[0]}`.replace('בעברית', view.lang === 'he' ? 'בעברית' : 'השם') : ASIDE[c.why] || ASIDE.around
-  if (c.sign) return 'הרגל'
-  if (c.sure === undefined) return 'לא נבדק'
-  if (c.called) return `קראו לזה ${c.called}`
-  return `${pct(c.sure)} ${c.src === 'Iconary' ? 'ניחשו' : 'הבינו'}`
-}
-function why(c) {
-  if (c.near) return c.why === 'other' && c.own[0] ? `השם באנגלית מתאים, אבל בשפה שלך זה "${c.own[0]}". כנראה משמעות אחרת` : { kind: 'אותה מילה באנגלית, אבל פעולה במקום דבר או להפך', question: 'הציור הוא של שאלה, לא של המילה' }[c.why] || 'רק קרוב למילה, לא המילה עצמה'
-  if (c.sign) return 'ככה נוהגים לצייר את זה במסכים. לא נבדק על אנשים'
-  if (c.src === 'Iconary') return `במשחק ציור וניחוש ציירו את זה ב-${pct(c.share)} מתוך ${c.games} משחקים. ב-${pct(c.sure)} מהם השותף ניחש נכון${c.piece ? '. זה חלק מציור, יחד עם עוד דברים' : ''}`
-  if (c.called) return `האנשים שנבדקו קראו לזה "${c.called}" (${pct(c.sure)}), לא המילה שחיפשת`
-  if (c.src === 'MultiPic') return `${pct(c.sure)} מהאנשים כתבו את אותה מילה. ממוצע ב-${c.all[1]} שפות: ${pct(c.all[0])}`
-  if (c.sure !== undefined) return `${pct(c.sure)} מהאנשים הבינו את הציור בלי מילה לידו` + (c.said ? `. רובם כתבו (בספרדית) "${c.said[0]}", ${pct(c.said[1])}` : '')
-  if (c.word) return `לא ידוע אם הציור הזה נבדק. ציור אחר של אותה מילה נבדק: ${pct(c.word[0])} הבינו`
-  return 'צויר בידי אנשי מקצוע כדי שיבינו אותו בלי מילים. לא נבדק על אנשים'
-}
-const RANK = ['high', 'pro', 'mid', 'habit', 'low', 'aside']
-/** the pictures of a part, the strongest first */
-const ranked = (l) => [...l].sort((a, b) => RANK.indexOf(level(a)) - RANK.indexOf(level(b)) || (a.src === 'Iconary') - (b.src === 'Iconary') || !!a.called - !!b.called || (level(a) === 'pro' ? 0 : (b.sure || 0) - (a.sure || 0)))
-/** what is offered for a part: the winner of the person's own vote, or else the strongest picture */
-function answer(p) {
-  if (!p.ready) return null
-  const v = voted(p)
-  if (v.won && !v.tie) return { card: ranked(v.won.l)[0], vote: v }
-  const c = ranked(p.cards)[0]
-  return c && !c.near ? { card: c } : null
-}
-const meter = (n) => h('span', { class: 'meter', 'aria-hidden': 'true' }, [1, 2, 3].map((i) => h('i', { class: i <= n ? 'full' : '' })))
-
-function image(c) {
+/** lost: what to do when the source does not give the picture */
+function image(c, lost) {
   const box = h('span', { class: 'lost' }, 'טוען…')
+  const fail = (e) => (lost ? lost() : e.replaceWith(h('span', { class: 'lost' }, 'לא נטען')))
   Promise.resolve(S.picture(c)).then(
     (src) => {
-      const i = h('img', { alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', src })
-      i.addEventListener('error', () => i.replaceWith(h('span', { class: 'lost' }, 'התמונה לא נטענה')))
-      box.replaceWith(i)
+      const i = h('img', { alt: '', decoding: 'async', referrerpolicy: 'no-referrer' })
+      i.addEventListener('error', () => fail(box))
+      i.addEventListener('load', () => box.replaceWith(i))
+      i.src = src
     },
-    () => (box.textContent = 'התמונה באתר המקור'),
+    () => fail(box),
   )
   return box
 }
 
 // ── the words ──
-const newPart = (label, senses) => ({ label, senses, groups: [], left: [], take: null })
-/** "כבד", "כבד=heavy/weighty", "תיק צד=bag+side" */
-function word(t) {
-  const [label, sense] = t.split('=').map((x) => x.trim())
-  if (sense) return { label, parts: sense.split('+').map((p) => newPart(label, p.split('/').map((s) => s.trim().toLowerCase()).filter(Boolean))) }
-  const whole = guess(label)
-  const l = label.split(/\s+/)
-  if (whole.length || l.length < 2) return { label, parts: [newPart(label, whole)] }
-  return { label, parts: l.map((x) => newPart(x, guess(x))) }
+const part = (label, found, more = {}) => ({ label, rows: found.rows, sure: found.sure, row: found.sure ? found.rows[0] || null : null, take: null, typed: [], cards: null, open: false, bad: new Set(), ...more })
+function word(label) {
+  const whole = R.meant(table, label)
+  const l = R.parts(label)
+  if (whole.rows.length || l.length < 2) return { label, at: 0, parts: [part(label, whole)] }
+  return {
+    label,
+    at: 0,
+    parts: l.map((x, i) => {
+      const f = R.meant(table, x)
+      // (after the thing comes mostly what it is like)
+      if (i) f.rows.sort((a, b) => R.quality(b) - R.quality(a))
+      return part(x, f)
+    }),
+  }
 }
-/** the English of a word, the language all the sources share */
-function guess(label) {
-  if (view.lang === 'en') return [label.toLowerCase()]
-  const known = Object.hasOwn(data.words, label) && data.words[label]
-  return known ? [...known] : E.meanings(data.all, label).sure.slice(0, 1).map((m) => m.en)
-}
-
-async function fill(p) {
-  p.typing = false
-  const g = p.senses.length ? await S.ask(p.senses, rules.off) : { all: [], lost: [] }
-  p.lost = g.lost
-  const all = g.all.length ? [...data.all, ...g.all] : data.all
-  Object.assign(p, E.look({ ...data, all }, p.label, p.senses, rules))
-  const have = new Set(p.cards.map((c) => c.key))
-  for (const x of p.groups) x.cards = x.cards.filter((k) => have.has(k))
-  p.groups = p.groups.filter((x) => x.cards.length)
-  p.left = p.left.filter((k) => have.has(k))
-  p.ready = true
+/** the English of a part, by which the collections are asked */
+function senses(p) {
+  if (p.typed.length) return p.typed
+  if (p.row) return p.row.en.slice(0, 2)
+  if (view.lang === 'en') return [p.label.toLowerCase()]
+  return (view.lang === 'he' && rest.words[p.label]) || E.meanings(rest.all, p.label).sure.slice(0, 1).map((m) => m.en)
 }
 
 function state(t, again) {
@@ -171,344 +156,267 @@ function state(t, again) {
   $('state').replaceChildren(t || '', again ? h('button', { class: 'quiet', onclick: again }, 'לנסות שוב') : '')
 }
 
-async function ready() {
-  if (data) return true
-  const parts = {}
-  data = await S.load(view.lang, (n, s) => {
-    parts[n] = s
-    const on = Object.keys(parts).filter((k) => parts[k] === 'on')
-    if (on.length) state(`טוען מהמאגרים (פעם ראשונה כ-3MB, ואז נשמר במכשיר): ${on.join(', ')}…`)
-  })
-  if (!data.all.length) {
-    data = null
-    state('אי אפשר להגיע למאגרים כרגע. ', start)
-    return false
+/** the pictures of the collections, for one part: asked for only when the table has nothing, or when more is wanted */
+async function fill(p) {
+  if (p.cards || p.busy) return
+  p.busy = true
+  if (!rest) {
+    const on = new Set()
+    const got = await S.load(view.lang, (n, s) => {
+      s === 'on' ? on.add(n) : on.delete(n)
+      state(on.size ? 'מביא את רשימות המאגרים. בפעם הראשונה זה לוקח רגע, ואז הן נשמרות במכשיר.' : '')
+    })
+    if (got.all.length) rest = { ...got, words: view.lang === 'he' ? await S.dictionary().catch(() => ({})) : {} }
   }
-  return true
+  p.busy = false
+  if (!rest) {
+    p.failed = true
+    return
+  }
+  p.failed = false
+  const en = senses(p)
+  // (a word of another language is looked for in the table by its English)
+  if (!p.row && !p.rows.length && view.lang !== 'he') {
+    const rows = [...new Set(en.flatMap((s) => R.meant(table, s).rows))]
+    if (rows.length) Object.assign(p, { rows, row: rows[0] })
+  }
+  const g = en.length ? await S.ask(en, rules.off) : { all: [], lost: [] }
+  p.lost = [...new Set([...rest.lost, ...g.lost])]
+  const have = new Set(p.row ? known(p.row).map((c) => c.key) : [])
+  p.cards = E.look({ all: [...rest.all, ...g.all], signs: rest.signs }, p.label, en, rules, (s, id) => filed.get(s + ':' + id)).filter((c) => !have.has(c.key))
+}
+const more = async (p) => {
+  const me = run
+  draw()
+  await fill(p)
+  if (me === run) draw()
 }
 
-async function start() {
+async function start(list) {
   const me = ++run
-  if (!words.length) return draw()
-  if (!(await ready()) || me !== run) return
-  const parts = words.flatMap((w) => w.parts)
-  state(`מחפש ${words.length === 1 ? 'תמונות' : words.length + ' מילים'}…`)
+  if (!table) {
+    try {
+      table = R.open(await S.table())
+    } catch {
+      return state('הנתונים לא נטענו. ', () => start(list))
+    }
+    for (const row of table.rows) for (const c of known(row)) if (c.study) filed.set(c.key, [row.he[0], c.share])
+    state('')
+  }
+  if (me !== run) return
+  words = list.map((x) => {
+    if (typeof x === 'string') return word(x)
+    // (as it was left)
+    const w = word(x.label)
+    w.at = Math.min(x.at || 0, w.parts.length - 1)
+    w.parts.forEach((p, i) => {
+      const o = x.parts?.[i] || {}
+      p.row = p.rows.find((r) => nameOf(r) === o.row) || p.row
+      p.take = o.take || null
+      p.typed = o.senses || []
+    })
+    return w
+  })
+  save()
   draw()
-  for (const p of parts) {
-    if (!p.ready) await fill(p)
+  for (const p of words.flatMap((w) => w.parts)) {
+    if (offered(p).length) continue
+    await fill(p)
     if (me !== run) return
     draw()
   }
-  const lost = [...new Set([...data.lost, ...parts.flatMap((p) => p.lost || [])])]
-  state(lost.length ? `חיפשתי בלי: ${lost.join(', ')} (לא ענו). ` : '', () => {
-    data = null
-    for (const p of parts) p.ready = false
-    start()
-  })
-  if (!lost.length) state('')
-  save()
 }
 
-$('ask').addEventListener('submit', async (e) => {
+const split = (t) => t.split(/[,،;\n]/).map((x) => x.trim()).filter(Boolean).slice(0, 30)
+$('ask').addEventListener('submit', (e) => {
   e.preventDefault()
-  const t = $('words').value.split(/[,،;\n]/).map((x) => x.trim()).filter(Boolean).slice(0, 30)
-  if (!t.length) return $('words').focus()
+  const l = split($('words').value)
+  if (!l.length) return $('words').focus()
   $('words').blur()
-  run++
-  if (!(await ready())) return
-  words = t.map(word)
-  drop()
-  tab('look')
-  start()
+  $('near').replaceChildren()
+  start(l)
+})
+/** while a word is written: the words of the table that begin so */
+$('words').addEventListener('input', () => {
+  const at = $('words').value
+  const cut = Math.max(at.lastIndexOf(','), at.lastIndexOf('\n')) + 1
+  const k = E.key(at.slice(cut))
+  const l = []
+  if (table && k.length > 1) for (const row of table.rows) for (const n of view.lang === 'en' ? row.en : row.he) if (l.length < 6 && E.key(n).startsWith(k) && !l.includes(n)) l.push(n)
+  $('near').replaceChildren(...l.map((n) => h('button', { class: 'chip', type: 'button', onclick: () => (($('words').value = at.slice(0, cut) + (cut ? ' ' : '') + n), $('ask').requestSubmit()) }, n)))
 })
 
-// ── the pictures of a word ──
+// ── the page ──
 function draw() {
-  $('look').replaceChildren(
-    ...words.map((w, i) =>
-      h('article', { class: 'word' },
-        h('header', {}, h('h2', { dir: 'auto' }, w.label), h('button', { class: 'x', 'aria-label': `להסיר את ${w.label}`, onclick: () => (words.splice(i, 1), drop(), save(), draw()) }, '×')),
-        w.parts.map((p) => partView(w, p)),
-      ),
-    ),
+  $('look').replaceChildren(...words.map(wordView))
+  $('hello').hidden = !!words.length
+  const l = words.flatMap((w) => w.parts).map(answer).filter(Boolean)
+  $('all').hidden = l.length < 2
+  $('all').replaceChildren(
+    h('button', { class: 'main', type: 'button', onclick: () => download(chosen()) }, icon('down'), `הורדת ${l.length} התמונות`),
+    h('button', { class: 'quiet', type: 'button', onclick: copy }, 'העתקת הרשימה'),
   )
-  if (!words.length)
-    $('look').append(h('div', { class: 'word' }, h('h3', {}, 'איך זה עובד'), h('p', { class: 'hint' }, 'כותבים מילה ומקבלים למעלה את התמונה החזקה ביותר, ומתחתיה את כל השאר לפי מה שעומד מאחוריהן: מחקר על אנשים, ציור מקצועי או הרגל של מסכים. לחיצה על תמונה מראה פרטים והורדה בכל הפורמטים.')))
-  summary()
-  bar()
-  filters()
+  $('only').setAttribute('aria-pressed', String(rules.product))
 }
-
-function shown(p) {
-  if (view.show === 'tested') return p.cards.filter((c) => c.sure !== undefined && !c.near)
-  if (view.show === 'nohabit') return p.cards.filter((c) => !c.sign)
-  return p.cards
-}
-
-function partView(w, p) {
-  const box = h('section', { class: 'part' })
-  if (w.parts.length > 1) box.append(h('h3', { dir: 'auto' }, p.label !== w.label ? p.label : p.senses.join(' / ')))
-  const m = data ? E.meanings(data.all, p.label) : { sure: [], near: [] }
-  const names = [...new Set([...p.senses, ...m.sure.map((x) => x.en)])]
-  const other = names.length ? [] : m.near
-  if (view.lang !== 'en') {
-    if (names.length) box.append(h('p', { class: 'hint' }, names.length > 1 ? 'למה התכוונת? אפשר לסמן כמה:' : 'המשמעות שנבחרה:'))
-    else box.append(h('p', { class: 'hint' }, other.length ? 'המאגרים לא מכירים את המילה הזאת. אולי:' : 'המאגרים לא מכירים את המילה הזאת. כתוב אותה באנגלית פשוטה:'))
-    const set = (en) => {
-      p.senses = p.senses.includes(en) ? p.senses.filter((s) => s !== en) : [...p.senses, en]
-      renew(p)
-    }
-    box.append(
-      h('div', { class: 'chips' },
-        names.map((en) => h('button', { class: 'chip', type: 'button', dir: 'ltr', 'aria-pressed': String(p.senses.includes(en)), onclick: () => set(en) }, en)),
-        other.map((x) => h('button', { class: 'chip', type: 'button', onclick: () => set(x.en) }, x.own)),
-      ),
-    )
+const chosen = () => words.flatMap((w) => w.parts).map((p) => [p, answer(p)]).filter((x) => x[1])
+async function copy(e) {
+  const t = words.map((w) => w.label + ': ' + w.parts.map((p) => ((c) => (c ? `${c.own[0] || c.en[0]} (${c.src}, ${LEVEL[level(c)].name}${c.study ? ' ' + pct(c.share) : ''})` : 'אין תמונה'))(answer(p))).join(' + ')).join('\n')
+  const b = e.target
+  try {
+    await navigator.clipboard.writeText(t)
+    b.textContent = 'הועתק'
+  } catch {
+    b.textContent = 'הדפדפן חסם את ההעתקה'
   }
-  const more = h('button', { class: 'chip', type: 'button', onclick: () => ((p.typing = true), draw(), document.querySelector('.sense input')?.focus()) }, '+ מילה באנגלית')
-  const typing = p.typing || (!names.length && !other.length)
-  if (!typing) (box.querySelector('.chips') || box.appendChild(h('div', { class: 'chips' }))).append(more)
-  const field = h('input', { type: 'text', dir: 'ltr', placeholder: 'heavy, big…', 'aria-label': 'להוסיף מילה באנגלית', maxlength: 40, autocapitalize: 'off' })
-  if (typing) box.append(
-    h('form', { class: 'sense', onsubmit: (e) => {
-      e.preventDefault()
-      const l = field.value.toLowerCase().split(/[\/,]/).map((s) => s.trim()).filter(Boolean)
-      if (l.length) (p.senses = [...new Set([...p.senses, ...l])]), (p.typing = false), renew(p)
-    } }, field, h('button', { class: 'quiet', type: 'submit' }, 'הוספה')),
-  )
-  if (!p.ready) return box.append(h('p', { class: 'hint' }, 'מחפש…')), box
-  const l = shown(p)
-  if (!l.length) box.append(h('p', { class: 'hint' }, p.cards.length ? 'הסינון למעלה מסתיר את כל התמונות כאן.' : 'לא נמצאה תמונה. נסה מילה פשוטה יותר או מילה נרדפת.'))
-  const a = answer(p)
-  if (a) box.append(heroView(p, a))
-  const order = Object.keys(E.SOURCES)
-  const sorted = view.sort === 'source' ? [...l].sort((x, y) => order.indexOf(x.src) - order.indexOf(y.src)) : ranked(l)
-  const bands = [
-    ['research', 'people', 'מחקר: אנשים נבדקו', (c) => ['high', 'mid', 'low'].includes(level(c))],
-    ['pro', 'pen', 'ציור מקצועי, לא נבדק על אנשים', (c) => level(c) === 'pro'],
-    ['habit', 'screen', 'הרגל של מסכים, לא מחקר', (c) => level(c) === 'habit'],
-  ]
-  for (const [id, ic, title, fits] of bands) {
-    const m = sorted.filter(fits)
-    if (m.length) box.append(h('section', { class: 'band ' + id }, h('h4', {}, icon(ic), title, h('span', { class: 'count' }, m.length)), h('div', { class: 'grid' }, m.map((c) => cardView(p, c)))))
-    else if (id === 'research' && l.length) box.append(h('p', { class: 'hint' }, 'אין מחקר על תמונה של המילה הזאת.'))
-  }
-  const off = sorted.filter((c) => c.near)
-  if (off.length) {
-    const d = h('details', { class: 'band aside', open: p.open || !a }, h('summary', {}, icon('aside'), 'הושמו בצד, כנראה לא קשור', h('span', { class: 'count' }, off.length)), h('div', { class: 'grid' }, off.map((c) => cardView(p, c))))
-    d.addEventListener('toggle', () => (p.open = d.open))
-    box.append(d)
-  }
-  if (p.groups.length) box.append(tallyView(p))
-  return box
+  setTimeout(() => (b.textContent = 'העתקת הרשימה'), 1800)
 }
 
-function renew(p) {
-  p.ready = false
-  p.groups = []
-  p.left = []
-  p.take = null
-  drop()
-  start()
-}
-const drop = () => picked.clear()
-
-const idOf = (p, c) => words.flatMap((w) => w.parts).indexOf(p) + '/' + c.key
-
-/** the answer for the word, large */
-function heroView(p, { card: c, vote: v }) {
-  const l = level(c)
-  return h('div', { class: 'hero ' + l },
-    h('button', { class: 'face', type: 'button', 'aria-label': 'פרטים על התמונה המומלצת', onclick: () => details(p, c) }, image(c)),
-    h('div', { class: 'say' },
-      h('small', {}, v ? 'הבחירה לפי הקולות שלך' : l === 'high' ? 'התמונה המומלצת' : 'הכי חזק שיש, בלי מחקר תומך'),
-      h('b', { class: 'big-n' }, { pro: 'ציור מקצועי', habit: 'סימן של מסכים' }[l] || short(c)),
-      h('span', { class: 'badge ' + l }, icon(LEVEL[l].icon), LEVEL[l].short, meter(LEVEL[l].bars)),
-      h('span', { class: 'from' }, `${c.own[0] || c.en[0]} · ${c.src}`),
-      h('div', { class: 'two' }, closed(c) ? fileOf(c) : h('button', { class: 'main', type: 'button', onclick: () => download([[p, c]]) }, icon('down'), 'הורדה'), h('button', { class: 'quiet', type: 'button', onclick: () => details(p, c) }, 'פרטים')),
-    ))
-}
-
-function cardView(p, c) {
-  const at = p.groups.findIndex((g) => g.cards.includes(c.key))
-  const on = picked.has(idOf(p, c))
-  const l = level(c)
-  const name = c.own[0] || c.en[0]
-  return h('div', { class: `pic ${l}${at >= 0 ? ' grouped' : ''}${p.left.includes(c.key) ? ' left' : ''}${on ? ' on' : ''}`, hue: at >= 0 ? hue(at) : 'transparent' },
-    h('button', { class: 'face', type: 'button', 'aria-label': `${name}, ${c.src}. ${LEVEL[l].name}. ${short(c)}`, onclick: () => details(p, c) }, image(c), at >= 0 && h('span', { class: 'in' }, LETTERS[at] || at + 1)),
-    h('button', { class: 'pick', type: 'button', role: 'checkbox', 'aria-checked': String(on), 'aria-label': `לסמן את ${name}, ${c.src}`, onclick: () => pick(p, c) }, h('i')),
-    h('div', { class: 'worth ' + l }, icon(LEVEL[l].icon), h('b', {}, short(c))),
-    h('div', { class: 'more' }, h('b', { dir: 'auto' }, name), h('span', {}, c.src)),
+function wordView(w, i) {
+  const p = w.parts[w.at]
+  return h('article', { class: 'word' },
+    h('header', {}, h('h2', { dir: 'auto' }, w.label), h('button', { class: 'x', type: 'button', 'aria-label': `להסיר את ${w.label}`, onclick: () => (words.splice(i, 1), save(), draw()) }, '×')),
+    w.parts.length > 1 && [
+      h('div', { class: 'joined' }, w.parts.map((q, n) => {
+        const c = answer(q)
+        return h('button', { type: 'button', class: 'piece' + (n ? '' : ' first'), 'aria-pressed': String(n === w.at), onclick: () => ((w.at = n), save(), draw()) }, h('span', { class: 'face' }, c ? image(c, () => miss(q, c)) : h('span', { class: 'lost' }, q.busy || (!q.row && !q.cards && !q.failed) ? 'מחפש…' : 'אין')), h('b', { dir: 'auto' }, q.label))
+      })),
+      h('p', { class: 'hint' }, 'אין תמונה אחת לכל הביטוי. מציירים את הראשונה, ומוסיפים לה את השנייה.'),
+    ],
+    partView(p),
   )
 }
 
-function pick(p, c) {
-  const id = idOf(p, c)
-  picked.has(id) ? picked.delete(id) : picked.set(id, [p, c])
+/** the source did not give this one: the next takes its place */
+function miss(p, c) {
+  p.bad.add(c.key)
   draw()
 }
-
-function place(group) {
-  const p = [...picked.values()][0][0]
-  const keys = [...picked.values()].map(([, c]) => c.key)
-  for (const g of p.groups) g.cards = g.cards.filter((k) => !keys.includes(k))
-  p.left = p.left.filter((k) => !keys.includes(k))
-  if (group === 'left') p.left.push(...keys)
-  else if (group === 'new') p.groups.push({ id: Date.now() + Math.random(), name: '', cards: keys })
-  else if (group) group.cards.push(...keys)
-  p.groups = p.groups.filter((g) => g.cards.length)
-  if (!p.groups.some((g) => g.id === p.take)) p.take = null
-  drop()
+function choose(p, row) {
+  Object.assign(p, { row, take: null, cards: null, open: false, typed: [] })
   save()
   draw()
 }
 
-function bar() {
-  const b = $('bar')
-  const l = [...picked.values()]
-  b.hidden = !l.length
-  if (b.hidden) return
-  const p = l[0][0]
-  const one = l.every((x) => x[0] === p) // (an idea belongs to one word)
-  const placed = l.some(([q, c]) => q.left.includes(c.key) || q.groups.some((g) => g.cards.includes(c.key)))
-  b.replaceChildren(
-    h('span', {}, l.length === 1 ? 'תמונה אחת' : l.length + ' תמונות'),
-    h('button', { class: 'main', onclick: () => download(l) }, icon('down'), 'הורדה'),
-    ...(one
-      ? [
-          h('button', { class: 'quiet', onclick: () => place('new') }, 'אותו רעיון'),
-          ...p.groups.map((g, i) => h('button', { class: 'quiet dot', hue: hue(i), onclick: () => place(g) }, 'לצרף ל' + (g.name || LETTERS[i]))),
-          h('button', { class: 'quiet', onclick: () => place('left') }, 'לא קשור'),
-        ]
-      : []),
-    ...(one && placed ? [h('button', { class: 'quiet', onclick: () => place(null) }, 'להוציא')] : []),
-    h('button', { class: 'quiet', onclick: () => (drop(), draw()) }, 'ביטול'),
-  )
-}
-
-const voted = (p) => E.vote(p.cards || [], p.groups, p.take)
-
-function tallyView(p) {
-  const v = voted(p)
-  const box = h('div', {})
-  box.append(h('h4', { class: 'votes' }, 'ההצבעה שלך'))
-  if (!v.won) return box
-  const free = p.cards.filter((c) => !c.near && !p.left.includes(c.key) && !p.groups.some((g) => g.cards.includes(c.key))).length
-  box.append(
-    h('p', { class: 'ground ' + (v.tie ? 'weak' : v.ground) }, v.tie ? 'תיקו: בחר אחד מהרעיונות' : GROUND[v.ground](v)),
-    free ? h('p', { class: 'hint' }, free === 1 ? 'עוד תמונה אחת לא מוינה, והיא לא נספרת.' : `עוד ${free} תמונות לא מוינו, והן לא נספרות.`) : '',
-    h('ul', { class: 'tally' }, v.tally.map((g) => {
-      const i = p.groups.findIndex((x) => x.id === g.id)
-      const mine = g.id === v.won.id && !v.tie
-      return h('li', { hue: hue(i) },
-        h('div', { class: 'row' },
-          h('b', {}, LETTERS[i] || i + 1),
-          h('input', { type: 'text', value: g.name, placeholder: 'מה רואים בתמונה?', 'aria-label': 'שם הרעיון', maxlength: 60, onchange: (e) => ((p.groups[i].name = e.target.value.trim()), save(), draw()) }),
-          h('button', { class: 'small', type: 'button', 'aria-pressed': String(mine), onclick: () => ((p.take = p.take === g.id ? null : g.id), save(), draw()) }, mine ? '✓ נבחר' : 'לבחור'),
-        ),
-        h('div', { class: 'n' }, `${num(g.votes)} קולות, ${g.sources === 1 ? 'מקור אחד' : g.sources + ' מקורות'}`),
-        h('div', { class: 'bar' }, Object.assign(h('i'), { style: `width:${(100 * g.votes) / v.all}%` })),
-      )
-    })),
-    v.behind ? h('p', { class: 'hint' }, 'הבחירה שלך אינה זו שקיבלה הכי הרבה קולות.') : '',
-  )
+function partView(p) {
+  const box = h('section', { class: 'part' })
+  if (p.rows.length > 1 || (!p.sure && p.rows.length))
+    box.append(
+      h('div', { class: 'means' }, h('span', { class: 'hint' }, p.sure ? 'התכוונת ל:' : 'אולי התכוונת ל:'),
+        p.rows.map((row) => {
+          const c = known(row)[0]
+          const other = row.he.find((n) => E.key(n) !== E.key(p.label)) || row.he[0]
+          return h('button', { class: 'mean', type: 'button', 'aria-pressed': String(p.row === row), onclick: () => choose(p, row) }, h('span', { class: 'face' }, image(c)), view.lang === 'he' ? (p.sure ? other : row.he[0]) : row.en[0])
+        })),
+    )
+  const l = offered(p)
+  const c = answer(p)
+  if (c) box.append(heroView(p, c))
+  else if (p.failed) box.append(h('p', { class: 'hint' }, 'המאגרים לא עונים כרגע. ', h('button', { class: 'quiet', type: 'button', onclick: () => more(p) }, 'לנסות שוב')))
+  else if (!p.cards) box.append(h('p', { class: 'hint' }, 'מחפש במאגרים…'))
+  else if (p.row) box.append(h('p', { class: 'hint' }, rules.product ? 'אין כאן תמונה שמותר לשים במוצר שנמכר. אפשר לכבות את הסינון, ללמוד מהרעיון ולצייר לבד.' : 'התמונות מוסתרות לפי ההגדרות.'))
+  else box.append(h('p', { class: 'hint' }, p.rows.length ? 'אפשר לבחור למעלה, או לכתוב את המילה באנגלית:' : 'לא מצאתי תמונה. אפשר לנסות מילה פשוטה יותר, או לכתוב אותה באנגלית:'))
+  const tested = c && p.row && known(p.row).some((x) => x.key === l[0].key)
+  const first = l.slice(0, tested ? 12 : 8)
+  const others = first.filter((x) => x.key !== c?.key)
+  if (others.length) box.append(h('div', { class: 'grid' }, others.map((x) => thumb(p, x))))
+  if (!tested && c && p.row) box.append(h('p', { class: 'hint' }, 'התמונות שנבדקו אסורות במוצר שנמכר. אלה מותרות, אבל לא נבדקו.'))
+  if (!p.row && c) box.append(h('p', { class: 'hint' }, 'המילה הזאת לא בטבלה הבדוקה. אלה ציורים שהמאגרים קוראים להם ככה.'))
+  if (p.row || c) {
+    const d = h('details', { class: 'band', open: p.open }, h('summary', {}, 'עוד מהמאגרים, לא נבדק'))
+    d.addEventListener('toggle', () => {
+      if (d.open === p.open) return
+      p.open = d.open
+      if (p.open && !p.cards) more(p)
+    })
+    if (p.open) d.append(restView(p, new Set(tested ? [] : first.map((x) => x.key))))
+    box.append(d)
+  } else if (p.cards) box.append(english(p), restView(p, new Set()))
   return box
 }
 
-// ── the summary ──
-function summary() {
-  const l = words.flatMap((w) => w.parts.map((p) => ({ w, p, a: answer(p), v: p.ready ? voted(p) : { ground: 'none' } })))
-  const title = (w, p) => w.label + (w.parts.length > 1 ? ' · ' + (p.label !== w.label ? p.label : p.senses.join(' / ')) : '')
-  const nameOf = (p, v) => v.won.name || 'רעיון ' + (LETTERS[p.groups.findIndex((g) => g.id === v.won.id)] || '')
-  const say = ({ a, v }) => (v.tie ? 'תיקו: עוד לא נבחר' : a?.vote ? GROUND[v.ground](v) : a ? LEVEL[level(a.card)].name + (a.card.sure !== undefined ? ` (${short(a.card)})` : '') : GROUND.none())
-  $('sum').replaceChildren(
-    ...l.map((x) => {
-      const g = x.a?.vote ? x.v.ground : x.a ? { high: 'tested', mid: 'agreed', pro: 'agreed', habit: 'habit', low: 'weak' }[level(x.a.card)] : 'none'
-      return h('article', { class: 'done' },
-        h('h2', { dir: 'auto' }, title(x.w, x.p)),
-        x.a && h('div', { class: 'strip' }, (x.a.vote ? ranked(x.v.won.l) : [x.a.card]).map((c) => h('button', { type: 'button', 'aria-label': `פרטים על ${c.en[0]}`, onclick: () => details(x.p, c) }, image(c)))),
-        x.a && h('div', {}, x.a.vote ? nameOf(x.p, x.v) : x.a.card.own[0] || x.a.card.en[0], h('span', { class: 'hint' }, x.a.vote ? ` · ${num(x.v.won.votes)} מתוך ${num(x.v.all)} קולות` : ` · ${x.a.card.src}, נבחר לפי הערך`)),
-        h('div', { class: 'ground ' + (x.v.tie ? 'weak' : g) }, say(x)),
-      )
-    }),
-    l.length ? h('div', { class: 'acts' },
-      h('button', { class: 'main', onclick: () => download(l.filter((x) => x.a).map((x) => [x.p, x.a.card])) }, icon('down'), 'הורדת הבחירות'),
-      h('button', { class: 'quiet', onclick: async (e) => {
-        const t = l.map((x) => `${title(x.w, x.p)}${x.p.senses.length ? ` (${x.p.senses.join(' / ')})` : ''}: ` + (x.a?.vote ? `${nameOf(x.p, x.v)} | ${say(x)} | ${num(x.v.won.votes)} מתוך ${num(x.v.all)} קולות | ${[...new Set(x.v.won.l.map((c) => c.src))].join(', ')}` : x.a ? `${x.a.card.own[0] || x.a.card.en[0]} | ${say(x)} | ${x.a.card.src}` : say(x))).join('\n')
-        const b = e.target
-        try {
-          await navigator.clipboard.writeText(t)
-          b.textContent = 'הועתק'
-        } catch {
-          b.textContent = 'ההעתקה נחסמה בדפדפן'
-        }
-        setTimeout(() => (b.textContent = 'העתקת הסיכום'), 1800)
-      } }, 'העתקת הסיכום')) : h('p', { class: 'hint' }, 'עוד אין מילים.'),
+function restView(p, shown) {
+  if (!p.cards) return h('p', { class: 'hint' }, p.failed ? 'המאגרים לא עונים כרגע.' : 'מביא…')
+  const l = p.cards.filter((c) => fits(c) && !p.bad.has(c.key) && !shown.has(c.key))
+  const near = l.filter((c) => !c.near),
+    far = l.filter((c) => c.near)
+  return h('div', {},
+    near.length ? h('div', { class: 'grid' }, near.map((c) => thumb(p, c, p.take === c.key))) : !far.length && h('p', { class: 'hint' }, 'אין עוד.'),
+    far.length > 0 && [h('p', { class: 'hint' }, 'דומה בשם, כנראה משהו אחר:'), h('div', { class: 'grid far' }, far.slice(0, 12).map((c) => thumb(p, c, p.take === c.key)))],
+    p.lost?.length > 0 && h('p', { class: 'hint' }, `לא ענו: ${p.lost.join(', ')}.`),
+    p.open && english(p),
   )
 }
-
-function tab(name) {
-  for (const n of ['look', 'sum']) {
-    $(n).hidden = n !== name
-    $('tab-' + n).setAttribute('aria-selected', String(n === name))
-  }
+const english = (p) => {
+  const field = h('input', { type: 'text', dir: 'ltr', placeholder: 'heavy', 'aria-label': 'המילה באנגלית', maxlength: 40, autocapitalize: 'off' })
+  return h('form', { class: 'sense', onsubmit: (e) => {
+    e.preventDefault()
+    const l = field.value.toLowerCase().split(/[\/,]/).map((s) => s.trim()).filter(Boolean)
+    if (!l.length) return
+    const row = p.row ? null : R.meant(table, l[0]).rows[0]
+    if (row) return Object.assign(p, { rows: [row], sure: true }), choose(p, row)
+    p.typed = l
+    p.cards = null
+    more(p)
+  } }, field, h('button', { class: 'quiet', type: 'submit' }, 'חיפוש באנגלית'))
 }
-for (const n of ['look', 'sum']) $('tab-' + n).addEventListener('click', () => (drop(), draw(), tab(n)))
+
+/** the answer, large */
+function heroView(p, c) {
+  const l = level(c)
+  const told = h('span', { class: 'hint', role: 'status' })
+  const go = h('button', { class: 'main', type: 'button', onclick: () => pull([[p, c]], go, told) }, icon('down'), 'הורדה')
+  return h('div', { class: 'hero ' + l },
+    h('button', { class: 'face', type: 'button', 'aria-label': 'פרטים על התמונה', onclick: () => details(p, c) }, image(c, () => miss(p, c))),
+    h('div', { class: 'say' },
+      h('span', { class: 'badge ' + l }, icon(LEVEL[l].icon), LEVEL[l].name),
+      c.study ? [h('b', { class: 'big-n' }, pct(c.share)), h('span', {}, `ראו בלי מילה וזיהו: ${c.own[0]}`)] : h('span', {}, l === 'habit' ? 'סימן שרגילים אליו באפליקציות' : p.row && known(p.row).some((x) => x.key === c.key) ? 'ציור מקצועי, נבחר בעין' : 'מאגר קורא לזה ככה'),
+      c.study && h('span', { class: 'from' }, WHO[c.study]),
+      (l === 'low' || l === 'habit') && h('b', { class: 'tip' }, 'עדיף עם מילה ליד'),
+    ),
+    h('div', { class: 'two' }, go, h('button', { class: 'quiet', type: 'button', onclick: () => details(p, c) }, 'פרטים ופורמטים'), told))
+}
+/** a small one: a tap makes it the large one */
+function thumb(p, c, on) {
+  const l = level(c)
+  const say = c.near || c.called ? (c.called ? `קראו לו ${c.called[0]}` : c.own[0] || c.en[0]) : c.study ? `${pct(c.share)} ${WHERE[c.study]}` : l === 'habit' ? 'סימן מסך' : 'לא נבדק'
+  return h('button', { class: 'pic ' + l, type: 'button', 'aria-pressed': String(on), 'aria-label': `${c.own[0] || c.en[0]}, ${c.src}. ${LEVEL[l].name}. ${say}`, onclick: () => ((p.take = c.key), save(), draw()) }, h('span', { class: 'face' }, image(c)), h('span', { class: 'worth' }, say))
+}
 
 // ── one picture ──
-const KIND = { research: 'מחקר', pro: 'מקצועי', habit: 'הרגל של מסכים' }
 function sheet(d, title, ...kids) {
-  d.replaceChildren(h('div', { class: 'sheet' }, h('header', {}, h('h2', { dir: 'auto' }, title), h('button', { class: 'x', 'aria-label': 'סגירה', onclick: () => d.close() }, '×')), ...kids.filter(Boolean)))
+  d.replaceChildren(h('div', { class: 'sheet' }, h('header', {}, h('h2', { dir: 'auto' }, title), h('button', { class: 'x', type: 'button', 'aria-label': 'סגירה', onclick: () => d.close() }, '×')), ...kids.filter(Boolean)))
   d.scrollTop = 0
   if (!d.open) d.showModal()
 }
 for (const id of ['settings', 'card']) $(id).addEventListener('click', (e) => e.target === e.currentTarget && e.currentTarget.close())
 
+const sell = (s) => (s.free[2] === true ? 'מותר גם במוצר שנמכר' : s.free[2] === false ? 'לא במוצר שנמכר' : 'ללמוד ממנה, לא לשים במוצר')
 function details(p, c) {
   const s = E.SOURCES[c.src]
   const l = level(c)
-  const all = [...ranked(shown(p))]
-  const at = all.indexOf(c)
-  const go = (d) => details(p, all[(at + d + all.length) % all.length])
   const row = (k, ...v) => h('div', { class: 'fact' }, h('span', {}, k), h('div', {}, ...v))
   sheet($('card'), c.own[0] || c.en[0],
     h('div', { class: 'big' }, image(c)),
-    all.length > 1 && at >= 0 && h('div', { class: 'turn' }, h('button', { class: 'quiet', type: 'button', onclick: () => go(-1) }, 'הקודמת'), h('span', {}, `${at + 1} מתוך ${all.length}`), h('button', { class: 'quiet', type: 'button', onclick: () => go(1) }, 'הבאה')),
     h('div', { class: 'verdict ' + l }, icon(LEVEL[l].icon), h('div', {}, h('b', {}, LEVEL[l].name), h('p', {}, why(c)))),
-    c.sure !== undefined && !c.near && h('div', { class: 'scale ' + l }, h('i', { style: `width:${pct(c.sure)}` }), h('span', { style: `inset-inline-start:${pct(rules.pass)}` }), h('small', {}, `${pct(c.sure)}. הקו: הרף של ${pct(rules.pass)}`)),
     h('div', { class: 'facts' },
-      row('מקור', h('a', { href: s.link, target: '_blank', rel: 'noopener noreferrer' }, s.name), ` · ${s.by}`),
-      row('רישיון', s.free[1] ? h('a', { href: s.free[1], target: '_blank', rel: 'noopener noreferrer', dir: 'ltr' }, s.free[0]) : s.free[0], ' · ' + sell(s)),
-      row('שמות', h('span', { dir: 'ltr' }, c.en.slice(0, 6).join(', '))),
-      row('בהצבעה', `נספרת ${times(c.weight)}`),
+      row('מותר?', h('b', {}, sell(s)), ' · ', s.free[1] ? h('a', { href: s.free[1], target: '_blank', rel: 'noopener noreferrer', dir: 'ltr' }, s.free[0]) : s.free[0]),
+      row('מקור', h('a', { href: s.link, target: '_blank', rel: 'noopener noreferrer' }, s.name)),
+      c.study && row('המחקר', h('a', { href: STUDY[c.study][1], target: '_blank', rel: 'noopener noreferrer' }, STUDY[c.study][0])),
     ),
-    closed(c) ? h('div', { class: 'export' }, h('p', { class: 'hint' }, 'האתר של Iconary לא מרשה לדף אחר לקרוא את הקבצים שלו, אז אי אפשר להמיר כאן. אפשר לפתוח את הקובץ המקורי ולשמור אותו.'), fileOf(c)) : exporter([[p, c]]),
+    exporter([[p, c]]),
   )
 }
-/** a picture whose site lets no other page read it: it is shown, and its own file can be opened */
-const closed = (c) => c.src === 'Iconary'
-const fileOf = (c) => h('a', { class: 'main', href: c.url, target: '_blank', rel: 'noopener noreferrer' }, 'הקובץ (SVG)')
-const sell = (s) => (s.free[2] === true ? 'מותר גם במוצר שנמכר' : s.free[2] === false ? 'לא במוצר שנמכר' : 'ללמוד ממנה, לא לשים במוצר')
+const STUDY = {
+  H: ['Duñabeitia ועמיתים, 2022', 'https://doi.org/10.6084/m9.figshare.19328939.v9'],
+  D: ['Díez ועמיתים, 2024', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11533329/'],
+  P: ['Paolieri ו-Marful, 2018', 'https://doi.org/10.3389/fpsyg.2018.02538'],
+  E: ['Częstochowska ועמיתים, 2022', 'https://github.com/epfl-dlab/emoji-ambiguity'],
+}
 
 // ── downloads ──
 const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'picture'
-const strong = () => words.flatMap((w) => w.parts).filter((p) => answer(p)).map((p) => [p, answer(p).card])
-const related = () => words.flatMap((w) => w.parts).flatMap((p) => (p.cards || []).filter((c) => !c.near && !p.left.includes(c.key)).map((c) => [p, c]))
-
 function download(l) {
-  sheet($('card'), l.length === 1 ? 'הורדת התמונה' : `הורדת ${l.length} תמונות`, exporter(l))
-}
-function downloadAll() {
-  const box = h('div', {})
-  const show = () => {
-    const l = pack.which === 'all' ? related() : strong()
-    box.replaceChildren(
-      seg('מה להוריד', '', [['best', `המומלצת לכל מילה (${strong().length})`], ['all', `כל הקשורות (${related().length})`]], pack.which, (v) => ((pack.which = v), write('pack', pack), show())),
-      exporter(l),
-    )
-  }
-  show()
-  sheet($('card'), 'הורדת הכול', box)
+  sheet($('card'), `הורדת ${l.length} תמונות`, exporter(l))
 }
 
 /** the choice of formats, sizes and background, and the button that makes the files */
@@ -521,7 +429,7 @@ function exporter(l) {
   }
   const every = Object.keys(K.FORMATS)
   // (lines stay sharp only when the source gave lines)
-  const lines = l.filter(([, c]) => /\.svg$/i.test(c.url || '') || c.src === 'Mulberry').length
+  const lines = l.filter(([, c]) => /\.svg$/i.test(c.url || '') || c.src === 'Mulberry' || c.src === 'Emoji').length
   const note = (f) => (f !== 'svg' || lines === l.length ? K.FORMATS[f].note : lines ? `חד בכל גודל ב-${lines}, באחרות תמונה בתוך SVG` : 'המקור הוא תמונה, היא תהיה בתוך ה-SVG')
   const look = l.length === 1 ? h('div', { class: 'preview' }) : null
   let shownAs = ''
@@ -534,7 +442,7 @@ function exporter(l) {
       const now = (shownAs = pack.behind)
       preview(l[0][1], now).then(
         ([c, t]) => shownAs === now && look.replaceChildren(c, h('span', {}, 'ככה זה יורד: ' + t)),
-        () => look.replaceChildren(h('span', {}, closed(l[0][1]) ? 'האתר של Iconary לא מרשה להוריד מכאן.' : 'המקור לא ענה. נסה שוב עוד רגע.')),
+        () => look.replaceChildren(h('span', {}, 'המקור לא ענה. אפשר לנסות שוב עוד רגע.')),
       )
     }
     go.disabled = !pack.formats.length || (sized && !pack.sizes.length) || !l.length
@@ -586,15 +494,15 @@ async function pull(l, button, told) {
   let n = 0
   for (const [p, c] of l) {
     told.textContent = `מכין ${++n} מתוך ${l.length}…`
-    const folder = `${String(parts.indexOf(p) + 1).padStart(2, '0')}-${slug(p.senses[0] || c.en[0])}`
-    const name = `${slug(c.en[0])}-${slug(c.src)}-${slug(c.id.replace(/^PICTURE_/, ''))}`
+    const folder = `${String(parts.indexOf(p) + 1).padStart(2, '0')}-${slug(p.row?.en[0] || c.en[0])}`
+    const name = `${slug(c.en[0])}-${slug(c.src)}-${slug(c.src === 'Emoji' ? E.code(c.id) : c.id.replace(/^PICTURE_/, ''))}`
     try {
       const x = await K.make(await S.original(c, Math.max(...o.sizes, o.formats.some((f) => f === 'icns' || f === 'pdf') ? 1024 : 0)), name, o)
       if (x.cleared === 'none') kept.push(c)
       x.failed.forEach((f) => odd.add(f))
       files.push(...x.files.map(([f, b]) => [(l.length > 1 ? folder + '/' : '') + f, b]))
       const s = E.SOURCES[c.src]
-      credits.push(`${folder}/${name}\n  word: ${p.label}\n  worth: ${LEVEL[level(c)].name}${c.sure !== undefined ? ` (${short(c)})` : ''}\n  source: ${s.name}, ${s.link}\n  licence: ${s.free[0]} ${s.free[1]} · ${sell(s)}`)
+      credits.push(`${folder}/${name}\n  word: ${p.label}\n  worth: ${LEVEL[level(c)].name}${c.study ? ` (${pct(c.share)}, ${WHO[c.study]}, ${STUDY[c.study][0]} ${STUDY[c.study][1]})` : ''}\n  source: ${s.name}, ${s.link}\n  licence: ${s.free[0]} ${s.free[1]} · ${sell(s)}`)
     } catch {
       lost.push(c)
     }
@@ -607,7 +515,7 @@ async function pull(l, button, told) {
     K.save(await K.zip(files), l.length === 1 ? `${slug(l[0][1].en[0])}.zip` : 'photo-select.zip')
   }
   if (files.length) said.push('ירד למכשיר.')
-  if (lost.length) said.push(`לא ירדו ${lost.length}: ${[...new Set(lost.map((c) => c.src))].join(', ')}${lost.some((c) => c.src === 'Iconary') ? ' (האתר של Iconary לא מרשה להוריד מכאן)' : ''}.`)
+  if (lost.length) said.push(`לא ירדו ${lost.length}: ${[...new Set(lost.map((c) => c.src))].join(', ')}.`)
   if (kept.length) said.push(`ב-${kept.length} יש סצנה ולא רקע אחיד, אז הוא נשאר.`)
   if (odd.size) said.push(`הדפדפן הזה לא יודע להכין: ${[...odd].map((f) => K.FORMATS[f].name).join(', ')}.`)
   told.textContent = said.join(' ')
@@ -615,99 +523,65 @@ async function pull(l, button, told) {
   working = false
 }
 
-// ── settings ──
-const refresh = () => {
-  write('rules', rules)
-  for (const w of words) for (const p of w.parts) p.ready = false
-  drop()
-  settings()
-  start()
-}
-const look = () => {
-  write('view', view)
-  dress()
-  settings()
-  draw()
-}
+// ── settings: few, and nothing here has to be touched ──
 function dress() {
   const r = document.documentElement
   r.dataset.theme = view.theme
-  r.style.setProperty('--size', view.size + 'px')
   r.style.setProperty('--tile', view.tile)
   document.querySelector('meta[name=theme-color]').content = view.theme === 'dark' ? '#0e0e11' : '#f4f4f6'
 }
 const seg = (title, note, list, now, set) =>
-  h('div', { class: 'line tall' }, title, h('small', {}, note), h('div', { class: 'seg' }, list.map(([v, t]) => h('button', { type: 'button', 'aria-pressed': String(v === now), onclick: () => set(v) }, t))))
-const slide = (title, note, min, max, step, now, say, set) => {
-  const out = h('b', {}, say(now))
-  return h('div', { class: 'line tall' }, h('div', { style: 'display:flex;justify-content:space-between' }, title, out), h('small', {}, note), h('input', { type: 'range', min, max, step, value: now, 'aria-label': title, oninput: (e) => (out.textContent = say(+e.target.value)), onchange: (e) => set(+e.target.value) }))
+  h('div', { class: 'line tall' }, title, note && h('small', {}, note), h('div', { class: 'seg' }, list.map(([v, t]) => h('button', { type: 'button', 'aria-pressed': String(v === now), onclick: () => set(v) }, t))))
+const flick = (title, note, on, set) =>
+  h('div', { class: 'line' }, h('div', {}, title, note && h('small', {}, note)), h('button', { class: 'switch', role: 'switch', type: 'button', 'aria-checked': String(on), 'aria-label': typeof title === 'string' ? title : note, onclick: () => set(!on) }))
+/** a rule changed: what was searched is searched again by it */
+function rule(k, v) {
+  rules[k] = v
+  write('rules-2', rules)
+  for (const p of words.flatMap((w) => w.parts)) Object.assign(p, { cards: null, open: false })
+  settings()
+  start(kept())
 }
+const kept = () => words.map((w) => ({ label: w.label, at: w.at, parts: w.parts.map((p) => ({ row: p.row && nameOf(p.row), take: p.take, senses: p.typed })) }))
 function settings() {
   if (!$('settings').open) return
   const at = $('settings').scrollTop
-  const rule = (k) => (v) => ((rules[k] = v), refresh())
-  const see = (k) => (v) => ((view[k] = v), look())
-  const group = (kind, title, note) => [
-    h('h3', {}, title), h('p', { class: 'hint' }, note),
-    h('div', { class: 'box' }, Object.entries(E.SOURCES).filter(([, s]) => s.kind === kind).map(([id, s]) =>
-      h('div', { class: 'line' },
-        h('div', {}, h('a', { href: s.link, target: '_blank', rel: 'noopener noreferrer' }, s.name), h('small', {}, s.by)),
-        h('button', { class: 'switch', role: 'switch', 'aria-checked': String(!rules.off.includes(id)), 'aria-label': s.name, onclick: () => rule('off')(rules.off.includes(id) ? rules.off.filter((x) => x !== id) : [...rules.off, id]) }),
-      ))),
-  ]
-  sheet($('settings'), 'הגדרות סריקה',
-    ...group('research', 'מאגרי מחקר', 'אנשים נבדקו על התמונות.'),
-    ...group('pro', 'מאגרים מקצועיים', 'צוירו כדי להיות מובנים. ב-ARASAAC חלק מהציורים גם נבדקו.'),
-    ...group('habit', 'הרגלי מסכים', 'מה שאנשים רגילים לראות באפליקציות. לא מחקר.'),
-    h('h3', {}, 'חיפוש'),
+  const see = (k) => (v) => ((view[k] = v), write('view-2', view), dress(), settings())
+  sheet($('settings'), 'הגדרות',
     h('div', { class: 'box' },
+      flick('רק מה שמותר במוצר שנמכר', 'בלי ARASAAC ובלי MultiPic, שבהם רוב הציורים הבדוקים', rules.product, (v) => rule('product', v)),
+      seg('כמה אנשים צריכים להבין', '67% הוא הרף של תקן השלטים הבינלאומי', [[0.5, 'רוב האנשים'], [0.67, '67% ומעלה']], rules.least, (v) => rule('least', v)),
       h('div', { class: 'line' }, h('label', { for: 'lang' }, 'שפת המילים'), h('select', { id: 'lang', onchange: (e) => {
         view.lang = e.target.value
-        write('view', view)
-        data = null
-        words = words.map((w) => ({ label: w.label, parts: w.parts.map((p) => newPart(p.label, p.senses)) }))
-        start()
+        write('view-2', view)
+        rest = null
+        start(words.map((w) => w.label))
       } }, Object.entries(E.LANGUAGES).map(([k, [t]]) => h('option', { value: k, selected: k === view.lang }, t)))),
-      slide('תמונות מכל מקור', 'אוטומטי: 1 עד 3, לפי המקור', 0, 8, 1, rules.most, (v) => (v ? String(v) : 'אוטומטי'), rule('most')),
-      seg('אייקונים של מסכים', 'מתי להראות אותם', [['lack', 'כשאין נבדק'], ['always', 'תמיד'], ['never', 'אף פעם']], rules.signs, rule('signs')),
-    ),
-    h('h3', {}, 'ספירת הקולות'),
-    h('div', { class: 'box' },
-      seg('תמונה שנבדקה ועברה', 'אוטומטי: פי 3 כשיש 3 מקורות או יותר, אחרת פי 2', [[0, 'אוטומטי'], [2, times(2)], [3, times(3)]], rules.strong, rule('strong')),
-      slide('כמה אנשים צריכים להבין', 'הרף המקובל, שגם המחקר מצטט: 67%', 0.5, 0.95, 0.01, rules.pass, pct, rule('pass')),
-      slide('נבדקה ורוב האנשים לא הבינו', 'מתחת ל-34% הבינו', 0, 1, 0.25, rules.low, times, rule('low')),
-      slide('אייקון של מסכים', 'הרגל, לא מחקר', 0, 1, 0.25, rules.habit, times, rule('habit')),
-      slide('תמונה שרק קרובה למילה', 'כשאין תמונה של המילה עצמה', 0, 1, 0.25, rules.near, times, rule('near')),
-    ),
-    h('h3', {}, 'תצוגה'),
-    h('div', { class: 'box' },
-      slide('גודל התמונות', '', 76, 180, 4, view.size, (v) => String(v), see('size')),
-      seg('סדר', '', [['weight', 'לפי ערך'], ['source', 'לפי מקור']], view.sort, see('sort')),
-      seg('רקע התמונות', '', [['#ffffff', 'לבן'], ['#d9d9de', 'אפור'], ['#8d8d96', 'כהה']], view.tile, see('tile')),
+      seg('רקע מאחורי התמונות', '', [['#ffffff', 'לבן'], ['#d9d9de', 'אפור'], ['#8d8d96', 'כהה']], view.tile, see('tile')),
       seg('מראה', '', [['dark', 'כהה'], ['light', 'בהיר']], view.theme, see('theme')),
     ),
+    h('details', { class: 'band', open: sources }, h('summary', { onclick: () => (sources = !sources) }, 'מאיפה התמונות'),
+      h('div', { class: 'box' }, Object.entries(E.SOURCES).map(([id, s]) =>
+        flick(h('a', { href: s.link, target: '_blank', rel: 'noopener noreferrer' }, s.name), s.by, !rules.off.includes(id), (on) => rule('off', on ? rules.off.filter((x) => x !== id) : [...rules.off, id])))),
+      h('p', { class: 'hint' }, 'המחקרים: ', ...Object.values(STUDY).flatMap(([t, l], i) => [i ? ' · ' : '', h('a', { href: l, target: '_blank', rel: 'noopener noreferrer' }, t)])),
+    ),
     h('div', { class: 'acts' },
-      h('button', { class: 'quiet', onclick: () => ((rules = { ...E.RULES, off: [] }), (view = { ...VIEW, lang: view.lang }), write('view', view), dress(), refresh()) }, 'לחזור להגדרות הרגילות'),
-      h('button', { class: 'quiet', onclick: async (e) => {
+      h('button', { class: 'quiet', type: 'button', onclick: () => ((view = { ...VIEW, lang: view.lang }), write('view-2', view), dress(), Object.assign(rules, E.RULES), rule('off', [])) }, 'איפוס'),
+      h('button', { class: 'quiet', type: 'button', onclick: async (e) => {
         const b = e.target
         await S.forget()
-        b.textContent = 'נמחק. בחיפוש הבא יוריד מחדש'
-      } }, 'למחוק את מה שנשמר מהמאגרים'),
+        b.textContent = 'נמחק'
+      } }, 'מחיקת מה שנשמר מהמאגרים'),
     ),
-    h('p', { class: 'hint' }, 'החיפוש רץ במכשיר שלך. ל-Global Symbols נשלחת רק המילה באנגלית, כדי לקבל ממנו תמונות. הציורים נקראים מהאתרים של המקורות ולא נשמרים כאן.'),
+    h('p', { class: 'hint' }, 'הכול רץ במכשיר שלך. רק כשפותחים "עוד מהמאגרים" נשלחת ל-Global Symbols המילה באנגלית.'),
   )
   $('settings').scrollTop = at
 }
+let sources = false
 $('gear').addEventListener('click', () => ($('settings').showModal(), settings()))
+$('only').addEventListener('click', () => rule('product', !rules.product))
 
 // ── the beginning ──
-function filters() {
-  $('show').replaceChildren(...[['all', 'הכול'], ['tested', 'רק מחקר'], ['nohabit', 'בלי אייקונים']].map(([v, t]) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(view.show === v), onclick: () => ((view.show = v), look()) }, t)), h('button', { class: 'chip get', type: 'button', onclick: downloadAll }, icon('down'), 'הורדת הכול'))
-  $('show').hidden = !words.length
-  $('key').hidden = !words.length
-}
-$('key').append(...[['high', 'people', 'מחקר, הבינו'], ['mid', 'people', 'מחקר, חלק הבינו'], ['low', 'people', 'מחקר, לא הבינו'], ['pro', 'pen', 'מקצועי, לא נבדק'], ['habit', 'screen', 'הרגל של מסכים']].map(([l, i, t]) => h('span', { class: 'worth ' + l }, icon(i), t)))
-$('examples').append(...['כבד', 'הגדרות, שמירה, מחיקה', 'תיק צד', 'רוח'].map((t) => h('button', { class: 'chip', type: 'button', onclick: () => (($('words').value = t), $('ask').requestSubmit()) }, t)))
+$('examples').append(...['אוכל', 'כבד', 'שמירה, מחיקה, חיפוש', 'גבות דקות'].map((t) => h('button', { class: 'chip', type: 'button', onclick: () => (($('words').value = t), $('ask').requestSubmit()) }, t)))
 dress()
-draw()
-if (words.length) start()
+start(read('words-2', { list: [] }).list)
