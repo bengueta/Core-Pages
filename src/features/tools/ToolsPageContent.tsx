@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import { Calculator, Palette, FileText, Library } from "lucide-react";
+import { Calculator, Palette, FileText, Library, Monitor, Smartphone, ArrowLeft, type LucideIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import Link from "next/link";
 import { TOOL_ROUTES } from "@/lib/routes/tools";
@@ -74,6 +74,40 @@ const CARDS = [
     icon: Library,
   },
 ] as const;
+
+/** Mobile apps live as standalone static pages under public/. */
+const MOBILE_APPS = [
+  {
+    title: "תקציב",
+    description: "כמה נשאר להוציא השבוע, ולאן הכסף הולך. לאנדרואיד, חינם ובלי הרשמה.",
+    href: "/Core-Pages/takziv/",
+    icon: "/Core-Pages/takziv/img/icon.png",
+  },
+] as const;
+
+function SectionTitle({
+  id,
+  icon: Icon,
+  title,
+  color,
+  line,
+}: {
+  id: string;
+  icon: LucideIcon;
+  title: string;
+  color: string;
+  line: string;
+}) {
+  return (
+    <div className="mb-6 flex items-center gap-3">
+      <Icon className="h-5 w-5 shrink-0" style={{ color }} aria-hidden />
+      <h2 id={id} className="font-heebo text-lg font-medium" style={{ color }}>
+        {title}
+      </h2>
+      <div className="h-px flex-1" style={{ background: line }} />
+    </div>
+  );
+}
 
 export default function ToolsPageContent() {
   const { resolvedTheme } = useTheme();
@@ -177,6 +211,8 @@ export default function ToolsPageContent() {
             />
           </div>
         </motion.header>
+
+        <SectionTitle id="desktop-tools" icon={Monitor} title="כלים למחשב" color={t.gold} line={t.lineGradient} />
 
         {/* 3 Cards – Glass Effect */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
@@ -296,6 +332,34 @@ export default function ToolsPageContent() {
             </motion.article>
           ))}
         </div>
+
+        {/* Mobile apps – separate from the desktop tools above */}
+        <section aria-labelledby="mobile-apps" className="mt-20">
+          <SectionTitle id="mobile-apps" icon={Smartphone} title="אפליקציות לטלפון" color={t.gold} line={t.lineGradient} />
+          {MOBILE_APPS.map((app) => (
+            <a
+              key={app.href}
+              href={app.href}
+              className="group flex flex-col gap-5 rounded-[3px] border p-6 transition-colors duration-300 sm:flex-row sm:items-center sm:gap-6 focus-visible:outline-2 focus-visible:outline-offset-4"
+              style={{ borderColor: t.cardBorder, backgroundColor: t.cardBg, outlineColor: t.gold }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={app.icon} alt="" width={72} height={72} className="h-[72px] w-[72px] shrink-0 rounded-[18px]" />
+              <span className="flex min-w-0 flex-1 flex-col gap-1 font-heebo">
+                <span className="text-xl font-bold" style={{ color: t.gold }}>
+                  {app.title}
+                </span>
+                <span className="text-sm leading-[1.7]" style={{ color: t.text }}>
+                  {app.description}
+                </span>
+              </span>
+              <span className="inline-flex min-h-11 items-center gap-2 font-heebo text-sm font-medium" style={{ color: t.gold }}>
+                לדף ההורדה
+                <ArrowLeft className="h-4 w-4 transition-transform duration-300 group-hover:-translate-x-1" aria-hidden />
+              </span>
+            </a>
+          ))}
+        </section>
 
         {/* Premium separator – diamond */}
         <div className="mt-20 flex justify-center items-center">

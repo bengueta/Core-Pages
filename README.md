@@ -14,6 +14,7 @@
 | צבעים וטוקנים | https://bengueta.github.io/Core-Pages/brand-colors/ |
 | הצעת מחיר / חשבונית | https://bengueta.github.io/Core-Pages/quote/ |
 | תקציב שבועי (נשמר על המכשיר, עובד בלי אינטרנט) | https://bengueta.github.io/Core-Pages/budget/ |
+| **אפליקציית תקציב לאנדרואיד** (דף הורדה) | https://bengueta.github.io/Core-Pages/takziv/ |
 | **THE VAULT** | https://bengueta.github.io/Core-Pages/vault/ |
 | · פורום | https://bengueta.github.io/Core-Pages/vault/forum/ |
 | · בונה עמודים (סטודיו) | https://bengueta.github.io/Core-Pages/vault/build/ |
@@ -48,6 +49,17 @@
 - `vault/src/vault-engine/` — מנוע הבלוקים והסטודיו (`BlockRenderer`, `StudioApp`, `BlockEditor`, `PaletteEditor`, `blocks.tsx`, …).
 - `vault/scripts/discussion-to-page.mjs` — ממיר Discussion → עמוד (ולידציה + סניטציה).
 - נבנה לתוך `out/vault/` ע"י [`scripts/build-pages.mjs`](scripts/build-pages.mjs) (אחרי בניית Next).
+
+---
+
+## אפליקציית תקציב לאנדרואיד (`public/takziv/`)
+
+דף נחיתה עצמאי עם קובץ ההתקנה, ומקור העדכונים של האפליקציה. הכול קבצים מוכנים שנוצרים מפרויקט האפליקציה (לא במאגר הזה). לא לערוך ידנית.
+
+- `takziv.apk`: קובץ ההתקנה, חתום.
+- `latest.json`: הגרסה העדכנית, חתומה דיגיטלית. האפליקציה מתעלמת מקובץ בלי חתימה נכונה, ולכן כל שינוי ידני בו חוסם עדכונים.
+- `updates/takziv-<גרסה>.zip`: התוכן של כל גרסה. לא למחוק את הגרסה ש-`latest.json` מצביע עליה.
+- **מפתחות החתימה לא נמצאים כאן, ואסור להעלות אותם:** המאגר ציבורי.
 
 ---
 
